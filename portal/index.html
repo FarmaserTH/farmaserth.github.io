@@ -3,7 +3,7 @@
 <link rel="icon" type="image/png" href="favicon.png"><link rel="apple-touch-icon" href="apple-touch-icon.png">
 <meta name="apple-mobile-web-app-capable" content="yes"><meta name="apple-mobile-web-app-title" content="Talento Humano"><meta name="application-name" content="Gestor Talento Humano">
 <style>html,body{margin:0}body{font-size:14px}[hidden]{display:none!important}img{max-width:100%}</style>
-<script>window.VER_APP='28/11/2026 11:29';if('serviceWorker' in navigator&&location.protocol==='https:')addEventListener('load',()=>{let rl=false;navigator.serviceWorker.addEventListener('controllerchange',()=>{if(!rl&&navigator.serviceWorker.controller){rl=true;location.reload()}});navigator.serviceWorker.register('sw.js',{updateViaCache:'none'}).then(r=>{r.update();setInterval(()=>r.update(),30*60*1000)}).catch(()=>{})});addEventListener('load',()=>{const l=document.getElementById('lock');if(l)l.insertAdjacentHTML('beforeend','<p style="text-align:center;font-size:.72rem;opacity:.6;margin:8px 0 0">Versión del '+window.VER_APP+'</p>')})</script></head><body><title>Portal de empleados · Farmaser</title>
+<script>window.VER_APP='28/11/2026 18:39';if('serviceWorker' in navigator&&location.protocol==='https:')addEventListener('load',()=>{let rl=false;navigator.serviceWorker.addEventListener('controllerchange',()=>{if(!rl&&navigator.serviceWorker.controller){rl=true;location.reload()}});navigator.serviceWorker.register('sw.js',{updateViaCache:'none'}).then(r=>{r.update();setInterval(()=>r.update(),30*60*1000)}).catch(()=>{})});addEventListener('load',()=>{const l=document.getElementById('lock');if(l)l.insertAdjacentHTML('beforeend','<p style="text-align:center;font-size:.72rem;opacity:.6;margin:8px 0 0">Versión del '+window.VER_APP+'</p>')})</script></head><body><title>Portal de empleados · Farmaser</title>
 <meta name="claude:viewport-fit-sides" content="cover">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Nunito:wght@400;500;600;700;800&family=IBM+Plex+Mono:wght@400;500&display=swap">
@@ -1494,7 +1494,10 @@ function bindHorFacil(re){const L=UI.hw;
   bindSedeH(re);
   document.querySelectorAll('[data-hfe]').forEach(x=>{x.onchange=()=>{const i0=+x.dataset.hfi,LL=i0>6?addDays(L,7):L,f=hSet(LL,x.dataset.hfe),i=i0%7,df=x.dataset.df==='1',cd=hhParse(x.value,df);
       if(cd===null){toast(df?'En domingos y festivos escriba solo el número de horas (por ejemplo 6) o una letra (D, V, I, L, X)':'No entendí el horario. Escríbalo así: 8-5, 8:00-17:00 o 7am-4pm');x.style.borderColor='var(--bad)';return}
-      f.c[i]=cd;if(cd==='D')f.dd=i;else if(f.dd===i)f.dd=-1;hGuardar(LL);const id=x.dataset.hfe;re();if(i0<7){const nx=document.querySelector(`[data-hfe="${id}"][data-hfi="${i0+1}"]`);if(nx){nx.focus();nx.select()}}};
+      f.c[i]=cd;if(cd==='D')f.dd=i;else if(f.dd===i)f.dd=-1;
+      let auto=0;if(cd&&cd!=='T'&&cd!=='D'&&!esHCod(cd)&&!RX_HN.test(cd)&&!df&&i0<7){const otros=[0,1,2,3,4,5,6].filter(j=>{const dj=addDays(LL,j);return j!==i&&dow(dj)!==0&&!festivo(dj)});
+        if(otros.every(j=>!f.c[j]||f.c[j]==='D')){otros.forEach(j=>{if(f.c[j]!=='D'){f.c[j]=cd;auto++}})}}
+      hGuardar(LL);const id=x.dataset.hfe;re();if(auto){toast(`Se llenó el resto de la semana con ese horario (${auto} días). Cambie solo el día que sea distinto; domingos y festivos van aparte.`);return}if(i0<7){const nx=document.querySelector(`[data-hfe="${id}"][data-hfi="${i0+1}"]`);if(nx){nx.focus();nx.select()}}};
     x.onkeydown=ev=>{if(ev.key==='Enter'){ev.preventDefault();x.blur()}}});
   document.querySelectorAll('[data-hfa]').forEach(x=>x.onchange=()=>{const f=hSet(L,x.dataset.hfa);f.almMin=x.value===''?'':+x.value;hGuardar(L);re()});
   const NOV_H=['V','I','IL','L','X','FI','S'];
