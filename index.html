@@ -4168,7 +4168,9 @@ async function generarDocx(body,titulo,nombre,tipo,opt={}){
 
 /* ---------- diseños de documentos subidos por el usuario (Word con membrete o imagen de hoja membreteada) ---------- */
 const DOCS_DIS=[['cert','Certificación laboral'],['liq','Liquidación de contrato'],['ctr','Contratos y documentos de talento humano']];
-const DC=()=>((S.config.colorDoc||'#1D3F99').replace('#','').toUpperCase());
+let DCX=null;/* color de la empresa para la liquidación: Escalautos morado claro; las demás, el color propio de la app */
+const colorLiq=()=>{const c=S.config;return c.colorLiq||(MODO==='escalautos'?'#9575CD':(c.colorApp||c.colorDoc||'#1D3F99'))};
+const DC=()=>((DCX||S.config.colorDoc||'#1D3F99').replace('#','').toUpperCase());
 const DS=()=>{const h=DC(),v=[0,2,4].map(i=>parseInt(h.slice(i,i+2),16)||0).map(x=>Math.round(x+(255-x)*.86));return v.map(x=>x.toString(16).padStart(2,'0')).join('').toUpperCase()};
 const disenoPdf=t=>{const d=disenoDe(t);if(d&&d.tipo==='img')return d;return MEMB_ESC?{tipo:'img',data:MEMB_ESC,mt:3.4,mb:3.6,mi:2.8,app:1}:d};
 const disenoDe=t=>{const c=S.config,d=(c.disenos||{})[t];if(!d||!d.id)return null;const a=(c.disArch||{})[d.id];return a?{...a,...d}:null};
@@ -4687,7 +4689,7 @@ function liqF(id){const e=S.emps[id],ret=e.retiro||todayCO(),s=sugerencias(e,ret
   return {retiro:ret,motivo:'renuncia',tipo:/fijo/i.test(e.contrato||'')?'fijo':/obra|labor/i.test(e.contrato||'')?'obra':'indefinido',finFijo:'',cargo:e.cargo||'',vacDisf:(+e.vacTomadas||0)+vacRegistradas(e),prom:s.prom,promVac:s.promVac,lnrA:s.lnrA,lnrS:0,lnrT:s.lnrT,meses:s.meses,diasSal:diasUltimo(S.emps[id],ret).d,salIni:diasUltimo(S.emps[id],ret).ini,salNota:diasUltimo(S.emps[id],ret).nota,recPend:0,recC:'',desc:0,descC:'',descs:pendientesDesc(id),obs:'',primaPagada:!!((S.prest||{})[`prima_${ret.slice(0,4)}_${ret.slice(5,7)<='06'?1:2}`]||{por:{}}).por?.[id],cesAnt:false}}
 function abrirLiq(id){LQ.eid=id;if(!id){LQ.f=null;renderLiq();return}LQ.f=liqF(id);renderLiq()}
 async function wordLiq(e,F,L){
-  FONT_ACT=fuenteDe('liq');try{return await wordLiq0(e,F,L)}finally{FONT_ACT=null}}
+  FONT_ACT=fuenteDe('liq');DCX=colorLiq();try{return await wordLiq0(e,F,L)}finally{FONT_ACT=null;DCX=null}}
 async function wordLiq0(e,F,L){
   const c=S.config,W=[2600,6238],K=DC(),KS=DS(),B={fill:KS,b:true},S2={fill:K,color:'FFFFFF',b:true};
   let b=wP(wR('LIQUIDACIÓN DE CONTRATO DE TRABAJO',{b:true,sz:26}),{jc:'center',after:40})+wP(wR(`${c.empresa.toUpperCase()} · NIT ${c.nit}`,{sz:18,color:'555B66'}),{jc:'center',after:200});
@@ -4715,7 +4717,8 @@ async function wordLiq0(e,F,L){
   await generarDocx(b,'Liquidación de Contrato',nomLimpio(e.nombre)+'.docx','liq');
 }
 /* liquidación en PDF: una sola hoja, sin membrete */
-async function pdfLiq(e,F,L){
+async function pdfLiq(e,F,L){DCX=colorLiq();try{return await pdfLiq0(e,F,L)}finally{DCX=null}}
+async function pdfLiq0(e,F,L){
   let PL;try{PL=await cargarPdfLib()}catch(er){return toast('No se pudo cargar el generador de PDF. Revise la conexión a internet.')}
   const {PDFDocument,StandardFonts,rgb}=PL,c=S.config,doc=await PDFDocument.create(),W=612,H=792,M=40,TW=W-2*M,pg=doc.addPage([W,H]);
   const FN=await doc.embedFont(StandardFonts.Helvetica),FB=await doc.embedFont(StandardFonts.HelveticaBold),FRL=(!c.firmante||esRepLegal(c.firmante,c))?await pdfFirmaRL(doc,c):null;doc.setTitle('Liquidación · '+e.nombre);doc.setAuthor(c.empresa||'');
