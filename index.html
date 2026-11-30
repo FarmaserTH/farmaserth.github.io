@@ -617,6 +617,11 @@ function segmentosSal(e,P){const ch=[...new Set((e.salarios||[]).filter(x=>x.des
 const novDe=(P,id)=>((S.nov[P.key]||{}).por||{})[id]||{};
 const nv=v=>+v||0;
 const FX_K=['basico','auxT','recDF','recNoc','extD','extN','vacP','incap','lrP']; // valores de la nómina editados a mano
+/* Base diaria de incapacidades: IBC del mes anterior al periodo (art. 227 CST, Decreto 780/2016 art. 3.2.1.10, C-543/2007: nunca menos del mínimo).
+   Si no hay nómina guardada del mes anterior (p. ej. ingreso reciente) se usa el salario del periodo. */
+function ibcPrevDia(e,P,vd){const [y,m]=P.ini.slice(0,7).split('-').map(Number),pm=m===1?`${y-1}-12`:`${y}-${String(m-1).padStart(2,'0')}`,cs=S.cierres||{};
+  let ibc=0,dias=0;['mensual','q1','q2'].forEach(t=>{const C=cs[`${pm}_${t}`];if(!C||!C.filas)return;C.filas.filter(f=>f.e&&f.e.id===e.id).forEach(f=>{ibc+=+f.ibc||0;const d=f.d||{};dias+=Math.max(0,(+d.base||+f.dias||0)-(+d.lnr||0))})});
+  if(ibc>0&&dias>0)return {dia:ibc/dias,mes:pm,fuente:'IBC '+pm};return {dia:vd,mes:pm,fuente:'salario (sin nómina guardada de '+pm+')'}}
 function totFila(R,N,c,P,e,sal,diasBase){ // totales, aportes y provisiones de una fila de nómina
   const RD=RDN;
   R.com=R0(nv(N.com));R.nsal=R0(nv(N.nsal));
@@ -687,7 +692,8 @@ function liquidar(e,P){
   if(N.dl!==undefined&&N.dl!==''&&!isNaN(+N.dl)){R.dias=Math.max(0,Math.min(P.dias,+N.dl));R.diasManual=true} // días laborados escritos a mano en Novedades
   R.hnl0=Math.max(0,nv(N.hnl));R.hpnr=Math.max(0,nv(N.hpnr));R.hnl=R.hnl0+R.hpnr;R.hnlV=R.hnl?Math.min(RD(vd*R.dias),RD(vh*R.hnl)):0; // horas no trabajadas: valor hora ordinario (salario ÷ horas del mes)
   R.basico=Math.max(0,RD(vd*R.dias)-R.hnlV);R.vacP=RD(vd*vac);R.lrP=RD(vd*lr);
-  R.incap=RD(Math.min(vd,Math.max(vd*c.pIncGen/100,c.smmlv/30))*ig)+RD(vd*il);
+  R.incBase=P.ini>='2026-12-01'?ibcPrevDia(e,P,vd):null; // desde dic. 2026: IBC del mes anterior (Decreto 780/2016 art. 3.2.1.10)
+  R.incap=R.incBase?RD(Math.max(R.incBase.dia*c.pIncGen/100,c.smmlv/30)*ig)+RD(Math.max(R.incBase.dia,c.smmlv/30)*il):RD(Math.min(vd,Math.max(vd*c.pIncGen/100,c.smmlv/30))*ig)+RD(vd*il);
   R.aplicaAux=e.aux!==false&&sal<=2*c.smmlv;
   R.auxT=R.aplicaAux?RD(c.aux/30*R.dias):0;
   R.recNoc=RD(R.v.recNoc);R.recDF=RD(R.v.recDF);R.recDFAuto=R.recDF;if(N.vdf!==undefined&&N.vdf!==''&&!isNaN(+N.vdf)){R.recDF=Math.max(0,Math.round(+N.vdf));R.recDFManual=true}R.extD=RD(R.v.extD);R.extN=RD(R.v.ext-R.v.extD);R.ext=R.extD+R.extN;
