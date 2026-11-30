@@ -4620,6 +4620,7 @@ function renderLiq(){
   <div class="panel grid-form"><label class="f">Trabajador<select id="lqE" class="free"><option value="">Elija…</option>${lista.map(x=>`<option value="${x.id}"${LQ.eid===x.id?' selected':''}>${esc(x.nombre)}${x.activo===false?' (retirado)':''}</option>`).join('')}</select></label></div>`;
   if(e){if(!(e.retiro||e.activo===false))h+=`<div class="alert info" style="margin-top:12px">${esc(e.nombre)} todavía no tiene fecha de retiro. Puede preparar y adjuntar los documentos de retiro (paz y salvo, aceptación de renuncia…) aquí abajo; registre la fecha de retiro en su ficha de Empleados cuando termine el contrato.</div>`;h+=panelDocsRet(e)}
   if(e){
+    if(LQ.f&&LQ.f._eRet!==undefined&&LQ.f._eRet!==(e.retiro||''))LQ.f=liqF(e.id); // la fecha de retiro cambió en la ficha del empleado
     const F=LQ.f,L=calcLiq(e,F);LQ.L=L;
     const inp=(id,lab,v,t='number',ex='')=>`<label class="f">${lab}<input id="${id}" type="${t}" ${t==='number'?'min="0"':''} value="${esc(v??'')}" ${ex}></label>`;
     h+=`<form class="panel grid-form" id="lqF" style="margin-top:12px">
@@ -4677,11 +4678,13 @@ function renderLiq(){
     document.querySelectorAll('[data-dk]').forEach(x=>x.onchange=()=>{const d=LQ.f.descs[+x.dataset.dk];d[x.dataset.df]=x.dataset.df==='v'?+x.value||0:x.value;renderLiq()});
     document.querySelectorAll('[data-ddel]').forEach(b=>b.onclick=()=>{LQ.f.descs.splice(+b.dataset.ddel,1);renderLiq()});
     $('#lqDadd').onclick=()=>{LQ.f.descs=LQ.f.descs||[];LQ.f.descs.push({t:'prestamo',c:'',v:0});renderLiq()};
-    $('#lqR').onchange=ev=>{if(!ev.target.value)return;LQ.f.retiro=ev.target.value;const s=sugerencias(e,LQ.f.retiro);const du=diasUltimo(e,LQ.f.retiro);Object.assign(LQ.f,{diasSal:du.d,salIni:du.ini,salNota:du.nota,prom:s.prom,promVac:s.promVac,lnrA:s.lnrA,lnrS:0,lnrT:s.lnrT,meses:s.meses});renderLiq()};
-    $('#lqW').onclick=()=>wordLiq(e,LQ.f,LQ.L);$('#lqPdf').onclick=()=>pdfLiq(e,LQ.f,LQ.L);$('#lqX').onclick=()=>excelLiq(e,LQ.f,LQ.L);
+    {const xr=$('#lqR');let tR=0;const apR=v=>{if(!v||!/^\d{4}-\d{2}-\d{2}$/.test(v)||v<'2000-01-01')return false;LQ.f.retiro=v;const s=sugerencias(e,v);const du=diasUltimo(e,v);Object.assign(LQ.f,{diasSal:du.d,salIni:du.ini,salNota:du.nota,prom:s.prom,promVac:s.promVac,lnrA:s.lnrA,lnrS:0,lnrT:s.lnrT,meses:s.meses});const d=$('#lqDs');if(d)d.value=du.d;return true};
+      xr.onchange=xr.oninput=ev=>{if(!apR(ev.target.value))return;clearTimeout(tR);tR=setTimeout(()=>{if(document.activeElement===xr)xr.onblur=()=>renderLiq();else renderLiq()},900)}}
+      
+    $('#lqW').onclick=()=>wordLiq(e,LQ.f,LQ.L=calcLiq(e,LQ.f));$('#lqPdf').onclick=()=>pdfLiq(e,LQ.f,LQ.L=calcLiq(e,LQ.f));$('#lqX').onclick=()=>excelLiq(e,LQ.f,LQ.L=calcLiq(e,LQ.f));
     const sv=$('#lqS');if(sv)sv.onclick=()=>{
       if(UI.delAsk!=='liq'){UI.delAsk='liq';sv.textContent='¿Confirmar? Retira al trabajador';setTimeout(()=>{UI.delAsk=null;const b=$('#lqS');if(b)b.textContent='Guardar y registrar retiro'},4000);return}
-      UI.delAsk=null;const L=LQ.L,id=`${e.id}_${LQ.f.retiro}`;
+      UI.delAsk=null;const L=LQ.L=calcLiq(e,LQ.f),id=`${e.id}_${LQ.f.retiro}`;
       bitacora(`Guardó la liquidación de ${e.nombre}`);S.liq[id]={id,empId:e.id,nombre:e.nombre,retiro:LQ.f.retiro,f:{...LQ.f},dev:L.dev,neto:L.neto,_en:new Date().toISOString()};
       e.retiro=LQ.f.retiro;e.activo=false;e.motivoRetiro=MOTIVOS[LQ.f.motivo];saveLocal();toast('Liquidación guardada y retiro registrado');renderLiq()};
   }
@@ -4701,7 +4704,7 @@ function diasUltimo(e,retiro){
   const d=Math.max(0,d360(ini,retiro)-lnr);return {d,ini,lnr,nota:`del ${fCorta(ini)} al ${fCorta(retiro)}${lnr?`, menos ${lnr} día${lnr>1?'s':''} no remunerado${lnr>1?'s':''}`:''}`};
 }
 function liqF(id){const e=S.emps[id],ret=e.retiro||todayCO(),s=sugerencias(e,ret);
-  return {retiro:ret,motivo:'renuncia',tipo:/fijo/i.test(e.contrato||'')?'fijo':/obra|labor/i.test(e.contrato||'')?'obra':'indefinido',finFijo:'',cargo:e.cargo||'',vacDisf:(+e.vacTomadas||0)+vacRegistradas(e),prom:s.prom,promVac:s.promVac,lnrA:s.lnrA,lnrS:0,lnrT:s.lnrT,meses:s.meses,diasSal:diasUltimo(S.emps[id],ret).d,salIni:diasUltimo(S.emps[id],ret).ini,salNota:diasUltimo(S.emps[id],ret).nota,recPend:0,recC:'',desc:0,descC:'',descs:pendientesDesc(id),obs:'',primaPagada:!!((S.prest||{})[`prima_${ret.slice(0,4)}_${ret.slice(5,7)<='06'?1:2}`]||{por:{}}).por?.[id],cesAnt:false}}
+  return {retiro:ret,motivo:'renuncia',tipo:/fijo/i.test(e.contrato||'')?'fijo':/obra|labor/i.test(e.contrato||'')?'obra':'indefinido',finFijo:'',cargo:e.cargo||'',vacDisf:(+e.vacTomadas||0)+vacRegistradas(e),prom:s.prom,promVac:s.promVac,lnrA:s.lnrA,lnrS:0,lnrT:s.lnrT,meses:s.meses,diasSal:diasUltimo(S.emps[id],ret).d,salIni:diasUltimo(S.emps[id],ret).ini,salNota:diasUltimo(S.emps[id],ret).nota,recPend:0,recC:'',desc:0,descC:'',descs:pendientesDesc(id),obs:'',primaPagada:!!((S.prest||{})[`prima_${ret.slice(0,4)}_${ret.slice(5,7)<='06'?1:2}`]||{por:{}}).por?.[id],cesAnt:false,_eRet:e.retiro||''}}
 function abrirLiq(id){LQ.eid=id;if(!id){LQ.f=null;renderLiq();return}LQ.f=liqF(id);renderLiq()}
 async function wordLiq(e,F,L){
   FONT_ACT=fuenteDe('liq');DCX=colorLiq();try{return await wordLiq0(e,F,L)}finally{FONT_ACT=null;DCX=null}}
