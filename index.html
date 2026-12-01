@@ -3867,9 +3867,25 @@ function pilaMes(mes){
     Object.values(ent).forEach(x=>{});['Salud (EPS)|'+(f.e.eps||'Sin EPS'),'Pensión (AFP)|'+(f.e.afp||'Sin fondo'),'Riesgos laborales (ARL)|'+(c.arlEnt||'ARL'),'Caja de compensación|'+(c.ccf||'Caja')].forEach(k=>{if(ent[k])ent[k].emp.add(f.e.id)})});
   return {mes,tipos,filas,tot:{total:T('total'),empleado:T('empleado'),empresa:T('empresa'),salud:T('salud'),pension:T('pension'),fsp:T('fsp'),arl:T('arl'),ccf:T('ccf'),sena:T('sena'),icbf:T('icbf'),desc:filas.reduce((a,f)=>a+f.descontado,0)},ent:Object.values(ent).map(x=>({...x,emp:x.emp.size}))};
 }
+/* ----- cargar la planilla ya liquidada en el operador (Excel con cédula, días, IBC y aportes) ----- */
+async function impPilaLiq(f){if(typeof XLSX==='undefined')return toast('No se pudo cargar el lector de Excel. Revise la conexión.');
+  const wb=XLSX.read(await f.arrayBuffer()),A=XLSX.utils.sheet_to_json(wb.Sheets[wb.SheetNames[0]],{header:1,defval:''}),N0=t=>nrm(String(t||'')).toUpperCase().replace(/\s+/g,' ').trim(),num=v=>typeof v==='number'?v:(+String(v||'').replace(/[$\s.]/g,'').replace(',','.')||0),dig=v=>String(v||'').replace(/\D/g,'');
+  const h=A.findIndex(r=>r.some(c=>/^(CEDULA|IDENTIFICACION|DOCUMENTO|NO\. DOCUMENTO)$/.test(N0(c))));if(h<0)return toast('No encontré la columna Cédula en el Excel');
+  const H=A[h].map(N0),col=re=>H.findIndex(x=>re.test(x)),C={doc:col(/^(CEDULA|IDENTIFICACION|DOCUMENTO|NO\. DOCUMENTO)$/),dias:col(/^DIAS( EPS| AFP| COTIZADOS)?$/),diasArl:col(/^DIAS (ARL|ARP|RIESGOS)$/),ibc:col(/^IBC( PENSION)?$/),salud:col(/^(APORTE )?SALUD$/),pension:col(/^(APORTE )?PENSION$/),arl:col(/^(APORTE )?(ARL|RIESGOS)$/),ccf:col(/^(APORTE )?(CAJA|CCF)/),fsp:col(/^(APORTE )?(FSP|FONDO DE SOLIDARIDAD)/)};
+  if(C.ibc<0||C.pension<0)return toast('El Excel debe tener al menos las columnas IBC y Pensión');
+  const G={};for(let i=h+1;i<A.length;i++){const r=A[i],d=dig(r[C.doc]);if(!d)continue;const g=G[d]||(G[d]={dias:0,diasArl:0,ibc:0,salud:0,pension:0,arl:0,ccf:0,fsp:0,hayArl:false});
+    const di=C.dias>=0?num(r[C.dias]):0,ar=C.arl>=0?num(r[C.arl]):0;g.dias+=di;g.ibc+=num(r[C.ibc]);['salud','pension','arl','ccf','fsp'].forEach(k=>{if(C[k]>=0)g[k]+=num(r[C[k]])});
+    g.diasArl+=C.diasArl>=0?(ar?num(r[C.diasArl]):0):(ar?di:0)}
+  const X0=pilaMes(PL.mes),byDoc={};X0.filas.forEach(fl=>{const d=dig(fl.e.doc);if(d)byDoc[d]=fl.e});empAll().forEach(e=>{const d=dig(e.doc);if(d&&!byDoc[d])byDoc[d]=e});
+  S.pilaEd=S.pilaEd||{};const M=S.pilaEd[PL.mes]={},ok=[],no=[];
+  Object.entries(G).forEach(([d,g])=>{const e=byDoc[d];if(!e){no.push(d);return}const o={ibc:Math.round(g.ibc),pension:Math.round(g.pension)};if(C.dias>=0)o.dias=Math.min(30,Math.round(g.dias));if(C.salud>=0){o.salud=Math.round(g.salud);if(S.config.exonerado)o.saludEmp=o.salud}if(C.arl>=0){o.arl=Math.round(g.arl);o.diasArl=Math.min(30,Math.round(g.diasArl))}if(C.ccf>=0)o.ccf=Math.round(g.ccf);if(C.fsp>=0)o.fsp=Math.round(g.fsp);M[e.id]=o;ok.push(e.id)});
+  persist('pila');bitacora(`Cargó la planilla liquidada de ${PL.mes} desde ${f.name}`);
+  const X=pilaMes(PL.mes),sobran=X.filas.filter(fl=>!ok.includes(fl.e.id)).map(fl=>fl.e.nombre);
+  UI.plImp={archivo:f.name,n:ok.length,no,sobran,tot:Object.values(G).reduce((a,g)=>a+g.salud+g.pension+g.arl+g.ccf+g.fsp,0)};renderPila();
+  toast(`Planilla cargada: ${ok.length} cotizantes con los valores del operador.`)}
 function renderPila(){
   const c=S.config;PL.mes=PL.mes||UI.mes;PL.ed=!!PERM.write;const X=pilaMes(PL.mes),[y,m]=PL.mes.split('-').map(Number);
-  let h=`<div class="bar"><h2 class="grow">Planilla de aportes (PILA) · ${MESESL[m-1]} ${y}</h2><input class="free" type="month" id="plMes" value="${PL.mes}" aria-label="Mes"><button class="free" id="plXls">Descargar Excel de la planilla</button><button class="free" id="plTxt">Archivo plano Mi Planilla</button></div>
+  let h=`<div class="bar"><h2 class="grow">Planilla de aportes (PILA) · ${MESESL[m-1]} ${y}</h2><input class="free" type="month" id="plMes" value="${PL.mes}" aria-label="Mes"><button class="free" id="plXls">Descargar Excel de la planilla</button><button class="free" id="plTxt">Archivo plano Mi Planilla</button>${PERM.write?'<label style="cursor:pointer"><input type="file" id="plImp" accept=".xlsx,.xls" hidden><span class="btn free" style="display:inline-block;border:1px solid var(--line);border-radius:7px;padding:7px 12px;background:var(--surface)">Cargar planilla liquidada (Excel)</span></label>':''}</div>${UI.plImp?`<div class="alert info"><b>Se cargó la planilla liquidada «${esc(UI.plImp.archivo)}»: ${UI.plImp.n} cotizantes.</b> Días, IBC y aportes quedaron iguales a los del operador (total del archivo ${money(UI.plImp.tot)}).${UI.plImp.no.length?`<br>Cédulas del archivo que no están en la app: ${esc(UI.plImp.no.join(', '))}.`:''}${UI.plImp.sobran.length?`<br>Están en la planilla de la app pero no en el archivo: ${esc(UI.plImp.sobran.join(', '))}.`:''}</div>`:''}
   <p class="note">Liquidación mensual de los aportes a seguridad social y parafiscales con la nómina del mes (${X.tipos.length>1?'suma de las dos quincenas':'nómina mensual'}; si la nómina está guardada se usan los valores guardados). Los aportes se redondean al múltiplo de 100 superior y el IBC al peso, como en la PILA. Con este resumen paga en su operador (SOI, Aportes en Línea, Mi Planilla, etc.).</p>
   <div class="alert ${c.exonerado?'info':''}">${c.exonerado?`<b>Empresa exonerada de aportes (art. 114-1 E.T.):</b> no paga salud del empleador (8,5 %), SENA ni ICBF por los trabajadores que devengan menos de 10 SMMLV (${money(10*c.smmlv)} al mes). Sí paga pensión, ARL y caja de compensación.`:'<b>La empresa no está marcada como exonerada:</b> paga salud del empleador 8,5 %, SENA 2 % e ICBF 3 %.'} ${esAdmin()?'Esto se cambia en Parámetros y usuarios.':''}</div>`;
   if(!X.filas.length){$('#v-pila').innerHTML=h+`<div class="panel empty"><b>No hay nómina en este mes</b>Registre las novedades del mes y la planilla se calcula sola.</div>`;bindPila();return}
@@ -3894,12 +3910,12 @@ function renderPila(){
   $('#v-pila').innerHTML=h;bindPila();
 }
 function bindPila(){
-  $('#plMes').onchange=e=>{if(e.target.value){PL.mes=e.target.value;UI.plAv=null;renderPila()}};
+  $('#plMes').onchange=e=>{if(e.target.value){PL.mes=e.target.value;UI.plAv=null;UI.plImp=null;renderPila()}};
   document.querySelectorAll('[data-pcl]').forEach(sl=>sl.onchange=()=>{S.pilaEd=S.pilaEd||{};const M=S.pilaEd[PL.mes]||(S.pilaEd[PL.mes]={}),o=M[sl.dataset.pcl]||(M[sl.dataset.pcl]={}),e=S.emps[sl.dataset.pcl]||{};if(sl.value===(e.arl||S.config.arlDef||'II'))delete o.cl;else o.cl=sl.value;if(!Object.keys(o).length)delete M[sl.dataset.pcl];persist('pila');renderPila()});
   document.querySelectorAll('[data-pe]').forEach(i=>i.onchange=()=>{S.pilaEd=S.pilaEd||{};const M=S.pilaEd[PL.mes]||(S.pilaEd[PL.mes]={}),o=M[i.dataset.pe]||(M[i.dataset.pe]={});
     if(i.value==='')delete o[i.dataset.pk];else o[i.dataset.pk]=+i.value;if(!Object.keys(o).length)delete M[i.dataset.pe];persist('pila');renderPila();const n=document.querySelector(`[data-pe="${i.dataset.pe}"][data-pk="${i.dataset.pk}"]`);if(n){const t=n.closest('td').nextElementSibling;const nx=t&&t.querySelector('input');(nx||n).focus()}});
   document.querySelectorAll('[data-pex]').forEach(b=>b.onclick=()=>{const M=(S.pilaEd||{})[PL.mes];if(M)delete M[b.dataset.pex];persist('pila');renderPila();toast('Se volvió al cálculo automático')});
-  const b=$('#plXls');if(b)b.onclick=excelPila;const bt=$('#plTxt');if(bt)bt.onclick=descargarPlano;
+  const b=$('#plXls');if(b)b.onclick=excelPila;const pi=$('#plImp');if(pi)pi.onchange=async()=>{const f=pi.files[0];if(!f)return;try{await impPilaLiq(f)}catch(er){console.error(er);toast('No se pudo leer el Excel de la planilla')}};const bt=$('#plTxt');if(bt)bt.onclick=descargarPlano;
   document.querySelectorAll('[data-pcd]').forEach(i=>i.onchange=()=>{const [sub,k]=i.dataset.pcd.split('|'),C=S.config.pilaCod||(S.config.pilaCod={});(C[sub]=C[sub]||{})[k]=i.value.trim().toUpperCase();persist('config');renderPila()});
   document.querySelectorAll('[data-pcf]').forEach(i=>i.onchange=()=>{S.config[i.dataset.pcf]=i.value.trim();persist('config');renderPila()});
 }
