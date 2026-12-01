@@ -395,7 +395,7 @@ function nubeErrTxt(e){const m=String((e&&(e.name==='TimeoutError'||e.name==='Ab
   if(/timeout|timed out|aborted/i.test(m)){const op=(m.split(':')[1]||'');return 'la nube tardó demasiado en responder'+(op==='get'?' al traer los datos: probablemente pesan mucho en la nube':op==='put'?' al guardar los datos':op==='ver'?' al consultar si hay cambios: Google está lento o caído en este momento':'')}if(/failed to fetch|networkerror|load failed|network/i.test(m))return 'no hay internet en este momento o la conexión con Google se cortó';
   if(m==='cuota')return 'Google limitó el uso de la nube por hoy (cuota diaria de Apps Script); vuelve a funcionar sola más tarde';if(m==='autoriza')return 'el script de la nube pide autorización otra vez en Google';if(m==='html'||m==='respuesta')return 'Google respondió con una página de error';
   if(/^HTTP (\d+)/.test(m))return 'Google respondió con error '+m.slice(5);if(/no se pudo guardar|sin respuesta/i.test(m))return 'la nube no confirmó el guardado';return m.slice(0,120)}
-async function nubeSubirForzado(){await rdMigrar().catch(()=>{});const tok=await nubeTok(),v=await nubeFetch('ver');if(!v.ok)throw v.error||'sin respuesta';bitacora('Reemplazó los datos de la nube con los de este computador');const loc={d:JSON.parse(JSON.stringify(payload())),m:metaLocal()},box=await cifrar(KEY,loc.d);
+async function nubeSubirForzado(){await rdMigrar().catch(()=>{});const tok=await nubeTok(),v=await nubeFetch('ver');if(!v.ok)throw v.error||'sin respuesta';try{const g=await nubeFetch('get');if(g.ok&&g.caja){const cj=JSON.parse(g.caja);await snapGuardar(await descifrar(KEY,cj),'Copia de la nube antes de reemplazarla',true)}}catch(e){}bitacora('Reemplazó los datos de la nube con los de este computador');const loc={d:JSON.parse(JSON.stringify(payload())),m:metaLocal()},box=await cifrar(KEY,loc.d);
   const p=await nubeFetch('put',{base:v.ver,caja:JSON.stringify(cajaDe(box,loc.m)),tok});if(!p.ok)throw p.error==='auth'?'auth':(p.error||'no se pudo guardar');
   const nb={ver:p.ver,box:await cifrar(KEY,loc),tab:TAB_ID};await sesOp('put',NB_TAB(),nb);await sesOp('put',LKEY+'.nb',nb);NUBE.ver=p.ver;NUBE.ult=NUBE.url+'#'+p.ver;NUBE.err='';NUBE.fallos=0;NUBE.prox=0;NUBE.elegir=null;NUBE.modo=null;try{nubeDocsPend()}catch(e){}NUBE.t=new Date();nubeBarra()}
 async function nubeTok(){const h=new Uint8Array(await crypto.subtle.digest('SHA-256',new Uint8Array([...DEKRAW,...new TextEncoder().encode('|nube|'+LKEY)])));return [...h].map(x=>x.toString(16).padStart(2,'0')).join('')}
@@ -403,13 +403,30 @@ const esObjN=v=>v&&typeof v==='object'&&!Array.isArray(v);
 function deepEq(a,b){if(a===b)return true;if(typeof a!==typeof b||a===null||b===null||typeof a!=='object')return a===b||(a==null&&b==null);
   if(Array.isArray(a)!==Array.isArray(b))return false;if(Array.isArray(a)){if(a.length!==b.length)return false;for(let i=0;i<a.length;i++)if(!deepEq(a[i],b[i]))return false;return true}
   const ka=Object.keys(a).filter(k=>a[k]!==undefined),kb=Object.keys(b).filter(k=>b[k]!==undefined);if(ka.length!==kb.length)return false;for(const k of ka)if(!deepEq(a[k],b[k]))return false;return true}
+/* ----- copias automáticas en este computador y protección contra borrados masivos ----- */
+const SNAP_K=()=>LKEY+'.snaps',SNAP_MAX=12;
+const snapCuenta=d=>{const s=d&&d.empresas?Object.values(d.empresas).reduce((a,e)=>({emps:a.emps+Object.keys(e.emps||{}).length,ps:a.ps+Object.keys((e.ps||{}).lista||{}).length,cierres:a.cierres+Object.keys(e.cierres||{}).length}),{emps:0,ps:0,cierres:0}):{emps:Object.keys((d||{}).emps||{}).length,ps:Object.keys(((d||{}).ps||{}).lista||{}).length,cierres:Object.keys((d||{}).cierres||{}).length};return s};
+async function snapGuardar(d,motivo,forzar){try{if(!KEY||!d)return;const L=(await sesOp('get',SNAP_K()).catch(()=>null))||[];const last=L[L.length-1];
+  if(!forzar&&last&&Date.now()-last.t<10*60000)return;const box=await cifrar(KEY,d);L.push({t:Date.now(),motivo,n:snapCuenta(d),box});while(L.length>SNAP_MAX)L.shift();await sesOp('put',SNAP_K(),L)}catch(e){console.warn('snap',e)}}
+function snapSumar(dst,src,nivel){if(!esObjN(dst)||!esObjN(src)||nivel>5)return 0;let n=0;Object.keys(src).forEach(k=>{if(dst[k]===undefined){dst[k]=JSON.parse(JSON.stringify(src[k]));n++}else if(esObjN(dst[k])&&esObjN(src[k]))n+=snapSumar(dst[k],src[k],nivel+1)});return n}
+async function snapPintar(){const b=$('#snapL');if(!b)return;const L=((await sesOp('get',SNAP_K()).catch(()=>null))||[]).slice().reverse();
+  b.innerHTML=L.length?`<table class="mini" style="width:100%"><thead><tr><th>Fecha</th><th>Motivo</th><th>Empleados</th><th>Prestadores</th><th>Nóminas cerradas</th><th></th></tr></thead><tbody>${L.map(x=>`<tr><td style="white-space:nowrap">${esc(new Date(x.t).toLocaleString('es-CO',{dateStyle:'short',timeStyle:'short'}))}</td><td>${esc(x.motivo)}</td><td>${x.n.emps}</td><td>${x.n.ps}</td><td>${x.n.cierres}</td><td style="white-space:nowrap">${PERM.write?`<button class="free ghost" data-snr="${x.t}">Recuperar lo que falta</button>`:''}<button class="free ghost" data-snd="${x.t}">Descargar</button></td></tr>`).join('')}</tbody></table>`:'<span class="status">Todavía no hay copias automáticas en este computador.</span>';
+  const get=async t=>{const x=((await sesOp('get',SNAP_K()).catch(()=>null))||[]).find(y=>String(y.t)===String(t));return x?descifrar(KEY,x.box):null};
+  b.querySelectorAll('[data-snr]').forEach(bt=>bt.onclick=async()=>{const d=await get(bt.dataset.snr);if(!d)return toast('No se pudo leer esa copia');await snapGuardar(JSON.parse(JSON.stringify(payload())),'Antes de recuperar una copia',true);
+    const cur=payload(),n=snapSumar(cur,d,0);if(!n)return toast('Esa copia no tiene nada que falte ahora');aplicarPayload(JSON.parse(JSON.stringify(cur)));saveLocal();bitacora(`Recuperó ${n} registros de la copia automática del ${new Date(+bt.dataset.snr).toLocaleString('es-CO')}`);render();toast(`Se recuperaron ${n} registros que faltaban. No se cambió nada de lo que ya estaba.`)});
+  b.querySelectorAll('[data-snd]').forEach(bt=>bt.onclick=async()=>{const d=await get(bt.dataset.snd);if(!d)return toast('No se pudo leer esa copia');await guardarArchivo(`Copia automatica ${new Date(+bt.dataset.snd).toISOString().slice(0,16).replace('T',' ').replace(':','h')}.json`,new Blob([JSON.stringify({app:'nomina-escalautos',modo:MODO,version:1,fecha:new Date(+bt.dataset.snd).toISOString(),datos:d})],{type:'application/json'}))})}
+const MERGE_IDS=new Set(['emps','lista','cuentas','liq','cierres','empresas','prest']);
+function protegerBorrados(b,l,k,nv=0){if(!esObjN(b)||!esObjN(l)||nv>6)return l;let o=l;if(MERGE_IDS.has(k)){const fal=Object.keys(b).filter(x=>l[x]===undefined&&b[x]!==undefined);if(fal.length>=3){o={...l};fal.forEach(x=>{o[x]=b[x]});NUBE.protegidos=(NUBE.protegidos||0)+fal.length}}
+  Object.keys(o).forEach(x=>{if(esObjN(o[x])&&esObjN(b[x])){const y=protegerBorrados(b[x],o[x],x,nv+1);if(y!==o[x]){if(o===l)o={...l};o[x]=y}}});return o}
 function merge3(b,l,r,k){ // b: lo último que se vio de la nube; l: este computador; r: la nube ahora
-  if(deepEq(l,r))return l;if(b!==undefined&&deepEq(l,b))return r;if(b!==undefined&&deepEq(r,b))return l;
+  if(deepEq(l,r))return l;if(b!==undefined&&deepEq(l,b))return protegerBorrados(b,r,k);if(b!==undefined&&deepEq(r,b))return protegerBorrados(b,l,k);
   if(k==='log'&&Array.isArray(l)&&Array.isArray(r)){const m=new Map();[...r,...l].forEach(x=>m.set((x&&x.t)+'|'+(x&&x.u)+'|'+(x&&x.d),x));return [...m.values()].sort((x,y)=>String(x.t).localeCompare(String(y.t))).slice(-1500)}
-  if(esObjN(l)&&esObjN(r)){const bb=esObjN(b)?b:{},o={};new Set([...Object.keys(l),...Object.keys(r)]).forEach(x=>{const lv=l[x],rv=r[x],bv=bb[x];
-      if(lv===undefined){if(bv!==undefined&&deepEq(rv,bv))return;if(rv!==undefined)o[x]=rv;return} // borrado aquí y sin cambios allá: se borra
-      if(rv===undefined){if(bv!==undefined&&deepEq(lv,bv))return;o[x]=lv;return}
-      o[x]=merge3(bv,lv,rv,x)});return o}
+  if(esObjN(l)&&esObjN(r)){const bb=esObjN(b)?b:{},o={},keep={};new Set([...Object.keys(l),...Object.keys(r)]).forEach(x=>{const lv=l[x],rv=r[x],bv=bb[x];
+      if(lv===undefined){if(bv!==undefined&&deepEq(rv,bv)){keep[x]=rv;return}if(rv!==undefined)o[x]=rv;return} // borrado aquí y sin cambios allá: se borra
+      if(rv===undefined){if(bv!==undefined&&deepEq(lv,bv)){keep[x]=lv;return}o[x]=lv;return}
+      o[x]=merge3(bv,lv,rv,x)});
+    const nk=Object.keys(keep).length;if(nk&&MERGE_IDS.has(k)&&nk>=3){Object.assign(o,keep);NUBE.protegidos=(NUBE.protegidos||0)+nk} // borrar 3 o más registros de una vez no se acepta en la sincronización: se conservan
+    return o}
   NUBE.conf++;return l} // los dos cambiaron lo mismo: queda lo de este computador
 const metaDeCaja=cj=>{const u={};(cj.users||[]).forEach(x=>{u[normEmail(x.email)]=x});return {users:u,rec:cj.rec||null,maestra:cj.maestra||null}};
 const metaLocal=()=>metaDeCaja(caja({}));
@@ -442,7 +459,9 @@ async function nubeSync(forzar){try{await rdMigrar()}catch(e){}
         else if(!NUBE.modo){NUBE.elegir={rem,rver};nubeBarra();return}}
       if(rem&&!base&&NUBE.modo==='nube')base=loc; // usar lo de la nube: se toma todo lo de allá
       const res=!rem?loc:merge3(base||{},loc,rem,'');NUBE.modo=null;
-      if(!deepEq(res,loc)){if(editando()&&!forzar){NUBE.pend=true;break}nubeAplicar(res,loc);try{const b=await cifrar(KEY,payload());guardarLK(JSON.stringify(caja(b)))}catch(e){}}
+      if(NUBE.protegidos){const np=NUBE.protegidos;NUBE.protegidos=0;setTimeout(()=>toast(`Se evitó borrar ${np} registros durante la sincronización; se conservaron.`),300)}
+      if(!deepEq(res,loc)){if(editando()&&!forzar){NUBE.pend=true;break}await snapGuardar(loc.d,'Antes de recibir cambios de la nube');nubeAplicar(res,loc);try{const b=await cifrar(KEY,payload());guardarLK(JSON.stringify(caja(b)))}catch(e){}}
+      if(rem&&!deepEq(res.d,rem.d))await snapGuardar(rem.d,'Copia de la nube antes de guardar cambios');
       if(!rem||!deepEq(res,rem)){const box=await cifrar(KEY,res.d),p=await nubeFetch('put',{base:rver,caja:JSON.stringify(cajaDe(box,res.m)),tok});
         if(p.conflict)continue;if(!p.ok)throw p.error==='auth'?'auth':(p.error||'no se pudo guardar');rver=p.ver}
       {const nb={ver:rver,box:await cifrar(KEY,res),tab:TAB_ID};await sesOp('put',NB_TAB(),nb);await sesOp('put',LKEY+'.nb',nb)}NUBE.ver=rver;NUBE.ult=NUBE.url+'#'+rver;break}
@@ -4077,6 +4096,7 @@ function renderParams(){setTimeout(()=>ojos(),0);
   ${formCred()}${panelRec()}
   ${panelColores()}<div class="section"><h2 style="margin-bottom:8px">Copia de seguridad</h2><div class="panel imp"><p class="note" style="margin:0">Los datos se guardan cifrados en este dispositivo y navegador. La copia de seguridad es un archivo sin cifrar con la información de los trabajadores: guárdela en un lugar seguro. Descargue una copia después de cada nómina; con ella puede pasar todo a otro computador o celular, o recuperar la información si se borra el navegador.</p>
   <div class="row"><button class="free primary" id="bkD">Descargar copia de seguridad</button><label class="free" for="bkF" style="cursor:pointer"><span class="btn" style="display:inline-block;border:1px solid var(--line);border-radius:7px;padding:7px 12px;background:var(--surface)">Cargar copia de seguridad</span><input type="file" id="bkF" accept=".json,application/json" hidden></label><span class="status">${Object.keys(S.emps).length} empleados · ${Object.keys(S.nov).length} periodos con novedades · ${Object.keys(S.liq).length} liquidaciones</span></div>
+   <h4 style="margin:14px 0 6px">Copias automáticas en este computador</h4><p class="note" style="margin:0 0 6px">La app guarda sola una copia antes de recibir cambios de otro computador y antes de reemplazar lo que hay en la nube (las últimas ${SNAP_MAX}). «Recuperar lo que falta» solo vuelve a agregar empleados, prestadores, nóminas, novedades o documentos que ya no estén; no cambia nada de lo que existe ahora.</p><div id="snapL"><span class="status">Cargando…</span></div>
   ${UI.bkAsk?`<div class="alert">La copia «${esc(UI.bkAsk.name)}» reemplazará todos los datos de este dispositivo. <button class="danger free" id="bkOk">Reemplazar</button> <button class="ghost free" id="bkNo">Cancelar</button></div>`:''}</div></div>${panelNube()}${panelArchivo()}`;
   $('#v-params').innerHTML=h;bindArchivo();bindNube();bindColores();
 
@@ -4098,6 +4118,7 @@ function renderParams(){setTimeout(()=>ojos(),0);
   bindDisenos();
   const lx=$('#pLogoX');if(lx)lx.onclick=()=>{c.logo='';saveCfg();renderParams()};
   bindCred();bindRec();bindUsuarios();
+  snapPintar();
   $('#bkD').onclick=async()=>{const d=JSON.stringify({app:'nomina-escalautos',modo:MODO,version:1,fecha:new Date().toISOString(),datos:payload()});await guardarArchivo(MODO==='general'?`COPIA_NOMINA_SER_SAS_${todayCO()}.json`:`COPIA_NOMINA_${MODO==='cliente'?(nrm(S.config.empresa||'EMPRESA').replace(/[^a-z0-9]+/gi,'_').toUpperCase()):MODO.toUpperCase()}_${todayCO()}.json`,new Blob([d],{type:'application/json'}))};
   $('#bkF').onchange=e=>{const f=e.target.files[0];if(!f)return;const r=new FileReader();r.onload=()=>{try{const j=JSON.parse(r.result);if(!j.datos||!(MODO==='general'?j.datos.empresas:j.datos.emps))throw 0;UI.bkAsk={name:f.name,datos:j.datos};renderParams()}catch(er){toast('Ese archivo no es una copia de seguridad de esta app')}};r.readAsText(f)};
   if($('#bkOk')){$('#bkOk').onclick=()=>{const d=UI.bkAsk.datos;aplicarPayload(d);UI.bkAsk=null;saveLocal();if(MODO==='general'&&!DATA.actual)renderPicker();else render();toast('Copia cargada')};$('#bkNo').onclick=()=>{UI.bkAsk=null;renderParams()}}
