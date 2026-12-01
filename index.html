@@ -341,7 +341,7 @@ const NOV_CAMPOS=[
   {k:'lnr',t:'Lic. no remunerada / ausencia (días)',c:'num'},{k:'fi',t:'Faltas injustificadas (días): se descuenta el día y el dominical',c:'num'},{k:'fdom',t:'Dominicales a descontar por faltas (vacío = uno por semana con falta)',c:'num'},{k:'hnl',t:'Horas no laboradas a descontar (llegadas tarde, salidas temprano)',c:'num'},{k:'hpnr',t:'Horas de permiso no remunerado a descontar',c:'num'},{k:'ig',t:'Incapacidad general (días)',c:'num'},{k:'igp',t:'De esos días de incapacidad general, cuántos son prórroga (no se pagan como días 1 y 2)',c:'num'},{k:'il',t:'Incapacidad laboral (días)',c:'num'},
   {k:'vac',t:'Vacaciones: días a pagar en esta nómina',c:'num'},{k:'vacD',t:'Vacaciones: días de descanso en este periodo (si se pagaron por anticipado)',c:'num'},{k:'vacH',t:'Vacaciones: días hábiles (para el saldo)',c:'num'},{k:'lr',t:'Licencia remunerada (días)',c:'num'},
   {k:'hdf',t:'Horas dominicales / festivas',c:'num'},{k:'hrn',t:'Horas con recargo nocturno',c:'num'},{k:'hed',t:'Horas extra diurnas',c:'num'},{k:'hen',t:'Horas extra nocturnas',c:'num'},{k:'hedf',t:'Horas extra diurnas dominicales / festivas',c:'num'},{k:'hendf',t:'Horas extra nocturnas dominicales / festivas',c:'num'},
-  {k:'com',t:'Comisiones / bonificación salarial ($)',c:'money'},{k:'nsal',t:'Pagos no salariales ($)',c:'money'},
+  {k:'neg',t:'Negocios entregados en el mes (con meta y comisión pactadas)',c:'num'},{k:'com',t:'Comisiones / bonificación salarial ($)',c:'money'},{k:'nsal',t:'Pagos no salariales ($)',c:'money'},
   {k:'ret',t:'Retención en la fuente ($)',c:'money'},{k:'pre',t:'Préstamos ($)',c:'money'},{k:'emb',t:'Embargos ($)',c:'money'},{k:'ant',t:'Anticipos ($)',c:'money'},{k:'otr',t:'Otros descuentos ($)',c:'money'},
   {k:'obs',t:'Observaciones',c:'obs'}];
 
@@ -624,7 +624,7 @@ function ibcPrevDia(e,P,vd){const [y,m]=P.ini.slice(0,7).split('-').map(Number),
   if(ibc>0&&dias>0)return {dia:ibc/dias,mes:pm,fuente:'IBC '+pm};return {dia:vd,mes:pm,fuente:'salario (sin nómina guardada de '+pm+')'}}
 function totFila(R,N,c,P,e,sal,diasBase){ // totales, aportes y provisiones de una fila de nómina
   const RD=RDN;
-  R.com=R0(nv(N.com));R.nsal=R0(nv(N.nsal));
+  {const cp=e.comPlan;R.comAuto=0;R.neg=nv(N.neg);if(cp&&+cp.meta>0&&N.neg!==undefined&&N.neg!==''&&P.tipo!=='q1'&&(!cp.desde||P.fin>=cp.desde)){R.comAuto=Math.max(0,Math.floor(R.neg)-cp.meta)*(+cp.valor||0)}}R.com=R0(nv(N.com))+R.comAuto;R.nsal=R0(nv(N.nsal));
   {const fx=N.fx||{};R.fxManual=[];FX_K.forEach(k=>{if(fx[k]!==undefined&&fx[k]!==''&&!isNaN(+fx[k])){R[k]=Math.max(0,Math.round(+fx[k]));R.fxManual.push(k)}});if(R.fxManual.includes('extD')||R.fxManual.includes('extN'))R.ext=(+R.extD||0)+(+R.extN||0)}
   R.devSal=R.basico+R.vacP+R.lrP+R.incap+R.recNoc+R.recDF+R.ext+R.com;
   R.dev=R.devSal+R.auxT+R.nsal;
@@ -5180,7 +5180,7 @@ async function wordContrato(e,F,P){
     ...(F.tipo==='fijo'||F.tipo==='aprendizaje'?[fila('FECHA DE TERMINACIÓN',D.FECHA_FIN)]:[]),...(F.tipo==='aprendizaje'?[]:[fila('PERIODO DE PRUEBA',D.PERIODO_PRUEBA)]),fila('MODALIDAD DE TRABAJO',D.MODALIDAD),fila('EPS',D.EPS),fila('FONDO DE PENSIÓN',D.AFP)].map(r=>r.map(x=>typeof x==='object'?{...x,sz:18}:{t:x,sz:18})),W)+wP('',{after:160});
   b+=wP(wR(`El Empleador y el ${F.tipo==='aprendizaje'?'Aprendiz':'Trabajador'} acuerdan celebrar el presente ${D.INTRO} el cual se regirá por la normativa laboral colombiana y en particular por las siguientes:`,{sz:20}),{jc:'both',after:160});
   b+=wP(wR('Cláusulas',{sz:20}),{jc:'center',after:120});
-  b+=parrafosClausulas(llenar(P.texto,D));
+  {let tx=llenar(P.texto,D);if(F.comision&&+F.comMeta>0&&+F.comValor>0){const par='PARÁGRAFO SEGUNDO. SALARIO BÁSICO GARANTIZADO Y COMISIONES. '+txtComision(F.comMeta,F.comValor);const k=tx.search(/\nCLÁUSULA OCTAVA/);tx=k>0?tx.slice(0,k)+'\n'+par+tx.slice(k):tx+'\n'+par}b+=parrafosClausulas(tx)}
   b+=wP(wR(`En constancia se firma en ${D.CIUDAD}, el ${D.FECHA_FIRMA_LETRAS} en dos (2) ejemplares de un mismo tenor, de los cuales uno (1) será para el Empleador y uno (1) para el Trabajador, el cual declara haberlo recibido.`,{sz:20}),{jc:'both',before:240,after:700});
   b+=wTbl([[{t:'El Empleador,'},{t:'El Trabajador,'}],[{t:' '},{t:' '}],[{t:'______________________________'},{t:'______________________________'}],[{t:D.REPRESENTANTE.toUpperCase(),b:true},{t:D.NOMBRE,b:true}],[D.CARGO_REPRESENTANTE,'C.C. '+D.CEDULA]].map(r=>r.map(x=>typeof x==='object'?{...x,sz:20}:{t:x,sz:20})),[4419,4419],{noBorder:true});
   const mf=F.anexoManual!==false&&F.tipo!=='aprendizaje'?manualDe(F.cargo):null;if(mf)b+='<w:p><w:r><w:br w:type="page"/></w:r></w:p>'+wP(wR('ANEXO No. 1 AL CONTRATO DE TRABAJO',{b:true,sz:20}),{jc:'center',after:120})+manualXml(mf,e)+firmaManual(e);
@@ -5205,6 +5205,10 @@ function prorrogaCalc(e){
   const tope=addDays(addMeses(I.orig,48),-1),pasa=hasta>tope;
   return {desde,hasta,txt,meses,dias,nota,pasa,tope,I}}
 const OTR=[
+ {k:'cCom',t:'Salario básico garantizado y comisiones salariales por encima de la meta (analistas de compras)',campos:[['comMeta','Meta mensual (número de negocios)','number'],['comValor','Comisión por cada negocio que supere la meta ($)','number']],
+  valida:F=>!(+F.comMeta>0)?'Escriba la meta mensual de negocios':!(+F.comValor>0)?'Escriba el valor de la comisión por cada negocio que supere la meta':'',
+  cl:F=>['SALARIO BÁSICO GARANTIZADO Y COMISIONES',`A partir del ${fL(F.desde)}, las Partes acuerdan la siguiente forma de remuneración variable. ${txtComision(F.comMeta,F.comValor)} Este esquema reemplaza cualquier plan de comisiones, bonificaciones o incentivos por ventas pactado antes de esta fecha; las comisiones causadas antes del ${fL(F.desde)} se liquidarán y pagarán conforme a las condiciones anteriores.`],
+  aplicar:(F,e)=>{e.comPlan={meta:+F.comMeta,valor:+F.comValor,desde:F.desde}}},
  {k:'cProrrM',t:'Prórroga por el mismo término inicial (contrato a término fijo)',campos:[],
   valida:F=>{const e=S.emps[CTU.eid],P=e&&prorrogaCalc(e);if(!P)return 'Falta la fecha de inicio o de terminación del contrato a término fijo: escríbalas en «Contratos a término fijo»';if(P.pasa)return `Con esta prórroga el contrato pasaría de 4 años (tope ${fCorta(P.tope)}). Use «Cambio de término fijo a término indefinido».`;return ''},
   cl:(F,e)=>{const P=prorrogaCalc(e);return ['PRÓRROGA DEL CONTRATO',`Las Partes acuerdan prorrogar el contrato de trabajo a término fijo por un término igual al inicialmente pactado, esto es, ${P.txt}, contado desde el ${fL(P.desde)} hasta el ${fL(P.hasta)}, de conformidad con el artículo 46 del Código Sustantivo del Trabajo, modificado por la Ley 2466 de 2025.${P.nota?' '+P.nota:''} Las demás condiciones del contrato continúan vigentes.`]},
@@ -5256,6 +5260,9 @@ PARÁGRAFO SEGUNDO. OBLIGACIONES ESPECIALES. En razón del cargo, el Trabajador 
   cl:F=>[String(F.libreTit||'OTRAS DISPOSICIONES').toUpperCase(),F.libreTxt||'']}
 ];
 
+/* ----- salario básico garantizado + comisiones salariales por encima de la meta (analistas de compras) ----- */
+function txtComision(meta,valor){const m=+meta||0,v=+valor||0;
+  return `El salario pactado en el presente contrato constituye un salario básico garantizado: el Empleador lo pagará completo cada mes, aunque el Trabajador no alcance la meta comercial. La meta mensual del Trabajador es de ${numLetras(m).replace(/ PESOS$/,'').toLowerCase()} (${m}) negocios, entendidos como los vehículos efectivamente entregados y pagados en el mes calendario con la gestión del Trabajador. Por cada negocio que supere la meta en el mismo mes, el Empleador pagará al Trabajador una comisión de ${mL(v)}. Las comisiones constituyen salario en los términos del artículo 127 del Código Sustantivo del Trabajo, por lo que se tendrán en cuenta para liquidar las prestaciones sociales, las vacaciones, las indemnizaciones y los aportes a seguridad social y parafiscales, e incluyen la remuneración de los descansos dominicales y festivos en la proporción indicada en la cláusula de remuneración. Se liquidarán por mes calendario y se pagarán con la nómina del mes en que se causen o, a más tardar, con la del mes siguiente. No se causará comisión por negocios anulados, desistidos o no pagados por el cliente; si ya se hubiere pagado, el Trabajador autoriza por escrito que su valor se descuente de las comisiones siguientes, previa información del negocio reversado, conforme al artículo 149 del Código Sustantivo del Trabajo. No alcanzar la meta no afecta el salario básico garantizado. La meta y el valor de la comisión solo podrán modificarse por escrito y de mutuo acuerdo.`}
 async function wordOtrosi(e,F,reg){
   FONT_ACT=fuenteDe('ctr');try{
   const c=S.config,D=datosContrato(e,{...F,salario:F.salNuevo||F.salario}),n=reg.n,cls=[];
@@ -5406,7 +5413,7 @@ const CTU={eid:'',modo:'',f:null,plEdit:null,plAsk:null};
 function formContrato(e){
   const c=S.config,P=plantillaSugerida(e),cu=cuenta(e.id)||{};
   return {plantilla:P.id,tipo:/aprendiz/i.test(e.contrato||'')?'aprendizaje':/fijo/i.test(e.contrato||'')?'fijo':/obra|labor/i.test(e.contrato||'')?'obra':P.tipo,nombre:e.nombre,doc:e.doc||'',dir:e.dir||'',correo:e.correo||'',tel:e.tel||'',cargo:e.cargo||'',salario:salarioEn(e,{ini:e.ingreso||todayCO()})||+e.salario||c.smmlv,
-    aux:e.aux!==false&&(+e.salario||0)<=2*c.smmlv,periodicidad:c.periodicidadCtr||(UI.tipo==='mensual'?'Mensual':'Quincenal'),lugar:lugarSede(e.sede),inicio:e.ingreso||todayCO(),fin:'',durTxt:'',obra:'',
+    comision:e.comPlan?true:/analista/i.test(e.cargo||''),comMeta:(e.comPlan&&e.comPlan.meta)||c.comMeta||10,comValor:(e.comPlan&&e.comPlan.valor)||c.comValor||'',aux:e.aux!==false&&(+e.salario||0)<=2*c.smmlv,periodicidad:c.periodicidadCtr||(UI.tipo==='mensual'?'Mensual':'Quincenal'),lugar:lugarSede(e.sede),inicio:e.ingreso||todayCO(),fin:'',durTxt:'',obra:'',
     prueba:'dos (2) meses',modalidad:'Presencial',eps:capi(e.eps||''),afp:capi(e.afp||''),ciudad:c.ciudad||'Bogotá',firma:e.ingreso||todayCO()};
 }
 function renderContratos(){
@@ -5422,6 +5429,7 @@ function renderContratos(){
       <div class="grid-form" style="margin-top:10px"><label class="f" style="grid-column:1/-1">Plantilla<select data-cf="plantilla">${ps.map(p=>`<option value="${p.id}"${p.id===F.plantilla?' selected':''}>${esc(p.nombre)}</option>`).join('')}</select></label>
       <label class="f">Tipo de contrato<select data-cf="tipo">${Object.entries(TIPOS_CTR).map(([k,v])=>`<option value="${k}"${F.tipo===k?' selected':''}>${v}</option>`).join('')}</select></label>
       ${inp('cargo','Cargo')}${inp('salario','Salario mensual','number','min="0" step="1000"')}<label class="chk"><input type="checkbox" data-cf="aux" ${F.aux?'checked':''}> Recibe auxilio de transporte</label>
+      <label class="chk" style="grid-column:1/-1"><input type="checkbox" data-cf="comision" ${F.comision?'checked':''}> Salario básico garantizado y comisiones salariales por los negocios que superen la meta</label>${F.comision?inp('comMeta','Meta mensual (número de negocios)','number','min="1"')+inp('comValor','Comisión por cada negocio que supere la meta ($)','number','min="0" step="1000"'):''}
       ${inp('inicio','Fecha de inicio','date')}${F.tipo==='fijo'?inp('fin','Fecha de terminación','date')+inp('durTxt','Duración en letras (ej.: seis (6) meses)'):''}${F.tipo==='obra'?inp('obra','Obra o labor contratada'):''}${F.tipo==='aprendizaje'?inp('fin','Fecha de terminación','date')+inp('institucion','Institución de formación')+inp('programa','Programa de formación')+inp('lecIni','Inicio etapa lectiva','date')+inp('lecFin','Fin etapa lectiva','date')+inp('proIni','Inicio etapa productiva','date')+inp('proFin','Fin etapa productiva','date'):''}
       ${inp('prueba','Periodo de prueba')}${inp('periodicidad','Periodicidad de pago')}${inp('modalidad','Modalidad de trabajo')}${inp('lugar','Lugar donde desempeña labores')}
       ${inp('dir','Dirección del trabajador')}${inp('correo','Correo del trabajador','email')}${inp('tel','Teléfono del trabajador')}${inp('eps','EPS')}${inp('afp','Fondo de pensión')}${inp('ciudad','Ciudad de firma')}${inp('firma','Fecha de firma','date')}</div>
@@ -5489,7 +5497,8 @@ function bindContratos(){
     if(['plantilla','tipo','salInteg','modal','cargo'].includes(k)||OTR.some(o=>o.k===k))renderContratos()});
   const g=$('#ctGen');if(g)g.onclick=async()=>{const e=S.emps[CTU.eid],F={...CTU.f},P=plantillas().find(p=>p.id===F.plantilla)||plantillas()[0];
     if((F.tipo==='fijo'||F.tipo==='aprendizaje')&&!F.fin)return toast('Escriba la fecha de terminación del contrato');
-    await wordContrato(e,F,P);e.plantillaCtr=P.id;if(F.tipo==='fijo'){e.fijoIni=F.inicio;e.fijoFin0=F.fin;e.fijoHasta=F.fin;e.prorrogas=0;if(!/fijo/i.test(e.contrato||''))e.contrato='FIJO'}e.docsCtr=[...(e.docsCtr||[]),{id:'d'+Date.now().toString(36),tipo:'contrato',fecha:todayCO(),F,P:{titulo:P.titulo,texto:P.texto,nombre:P.nombre}}];persist('emp',e.id);toast('Contrato generado y guardado en el historial del empleado');renderContratos()};
+    if(F.comision&&!(+F.comMeta>0&&+F.comValor>0))return toast('Escriba la meta mensual y el valor de la comisión por negocio');
+    await wordContrato(e,F,P);e.plantillaCtr=P.id;if(F.comision)e.comPlan={meta:+F.comMeta,valor:+F.comValor,desde:F.inicio||todayCO()};if(F.tipo==='fijo'){e.fijoIni=F.inicio;e.fijoFin0=F.fin;e.fijoHasta=F.fin;e.prorrogas=0;if(!/fijo/i.test(e.contrato||''))e.contrato='FIJO'}e.docsCtr=[...(e.docsCtr||[]),{id:'d'+Date.now().toString(36),tipo:'contrato',fecha:todayCO(),F,P:{titulo:P.titulo,texto:P.texto,nombre:P.nombre}}];persist('emp',e.id);toast('Contrato generado y guardado en el historial del empleado');renderContratos()};
   const o=$('#ctOtr');if(o)o.onclick=async()=>{const e=S.emps[CTU.eid],F={...CTU.f};
     if(!OTR.some(o=>F[o.k]))return toast('Marque qué cambia en el contrato');const malo=OTR.find(o=>F[o.k]&&o.valida&&o.valida(F));if(malo)return toast(malo.valida(F));if(!F.desde)return toast('Escriba desde qué fecha rige');
     const n=(e.docsCtr||[]).filter(d=>d.tipo==='otrosi').length+1,reg={id:'d'+Date.now().toString(36),tipo:'otrosi',n,fecha:F.firma||todayCO(),F};
