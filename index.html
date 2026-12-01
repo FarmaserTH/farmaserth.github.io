@@ -6605,6 +6605,10 @@ function psImportar(sh){const d=psD();let nuevos=0,act=0,hist=0,crea=[];const an
       set('eps',tit(g(/^eps/)).toUpperCase());set('afp',tit(g(/fondo de pension|^pension/)).toUpperCase());set('arl',tx(g(/^arl/)).toUpperCase());set('operador',tx(g(/operador/)).toUpperCase());
       const iEm=col(/contacto.*emergencia/);if(iEm>=0){set('emNom',tx(r[iEm]).toUpperCase());const iC=H.findIndex((h,k)=>k>iEm&&/celular/.test(h));if(iC>=0)set('emCel',cel(r[iC]));const iP=H.findIndex((h,k)=>k>iEm&&/parentesco/.test(h));if(iP>=0)set('emPar',tit(r[iP]))}
       const ic=col(/^contrato$/);if(ic>=0&&/^x$/i.test(tx(r[ic])))p.ctrFirmado=true;
+      {const fd=v=>{if(typeof v==='number'&&v>20000)return ymd(new Date(Date.UTC(1899,11,30)+v*864e5));const s=tx(v);let m=/^(\d{4})-(\d{2})-(\d{2})/.exec(s);if(m)return m[0];m=/^(\d{1,2})[\/.-](\d{1,2})[\/.-](\d{4})$/.exec(s);return m?`${m[3]}-${m[2].padStart(2,'0')}-${m[1].padStart(2,'0')}`:''};
+       const fi=fd(g(/^fecha de (inicio|firma)/));if(fi)p.inicio=fi;set('expedida',tx(g(/expedici/)).toUpperCase());set('ciudad',tx(g(/ciudad de domicilio/)));
+       const tc=nrm(g(/^tipo de contrato/));if(/seguro/.test(tc))p.tipoCtr='seguros';else if(/asesor|vehicul/.test(tc))p.tipoCtr='asesor';const du=+String(g(/^duracion/)).replace(/\D/g,'');if(du)p.durMeses=du;
+       const fj=g(/^honorario fijo/);if(fj!==''&&!isNaN(+fj))p.fijo=+fj}
       p.retirado=sec==='ret';if(p.retirado&&!p.retiro)p.retiro='';
       /* usuario y contraseña del operador de planilla: no se guardan */});
     /* historial de seguridad social por mes */
