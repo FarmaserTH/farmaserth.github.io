@@ -1034,7 +1034,7 @@ const HT_ESC4=[ // turnos de Escalautos definidos por la empresa (nov. 2026); do
   {code:'CP',nombre:'Cierre Paseo',color:'#4d5fc4',alm:60,almH:'13:00-14:00',d:[...LJ('10:30','18:00'),...VS('09:00','18:00'),DOM],fest:DOM},
   {code:'AM',nombre:'Apertura Morato',color:'#c99a2e',alm:60,almH:'12:00-13:00',d:[...LJ('08:00','16:00'),...VS('08:00','16:00'),DOM],fest:DOM},
   {code:'CM',nombre:'Cierre Morato',color:'#8a6fd1',alm:60,almH:'13:00-14:00',d:[...LJ('11:00','19:00'),...VS('11:00','19:00'),DOM],fest:DOM},
-  {code:'IM',nombre:'Intermedio Morato',color:'#6c8ebf',alm:60,almH:'12:30-13:30',d:[...LJ('09:00','17:00'),...VS('09:00','17:00'),DOM],fest:DOM},
+  {code:'IM',nombre:'Intermedio Morato',color:'#6c8ebf',alm:60,almH:'12:30-13:30',d:[...LJ('10:00','18:00'),...VS('10:00','18:00'),DOM],fest:DOM},
   {code:'IO',nombre:'Intermedio Outlet',color:'#5f9ea0',alm:60,almH:'12:30-13:30',d:[...LJ('10:00','17:30'),...VS('09:00','18:00'),DOM],fest:DOM},
   {code:'IPS',nombre:'Intermedio Paseo',color:'#4f8f9a',alm:60,almH:'12:30-13:30',d:[...LJ('10:00','17:30'),...VS('09:00','18:00'),DOM],fest:DOM},
   {code:'SGO',nombre:'Servicios generales Outlet',color:'#7a8f2e',alm:60,almH:'12:00-13:00',d:[...Array(6)].map(()=>({i:'08:00',f:'16:00',s:'Outlet'})).concat([null]),fest:null},
@@ -1126,6 +1126,7 @@ function sembrarHor(D){ // carga una sola vez los horarios entregados por la emp
     const sg=id=>{const z=nrm(((D.emps||{})[id]||{}).sede||'');return /morato/.test(z)?'SGM':/paseo/.test(z)?'SGP':'SGO'};
     Object.values(D.hor||{}).forEach(w=>Object.entries((w&&w.asig)||{}).forEach(([id,f])=>{if(f.t==='SG')f.t=sg(id);if(f.c)f.c=f.c.map(x=>x==='SG'?sg(id):x)}));ch=true}
   if(nit.startsWith('901594919')&&(+c.hturnosV||0)<6){c.hturnos=c.hturnos||[];['IM','IO','IPS'].forEach(k=>{if(!c.hturnos.some(t=>t.code===k))c.hturnos.push(structuredClone(HT_ESC4.find(t=>t.code===k)))});c.hturnosV=6;ch=true} // horario intermedio en todas las sedes
+  if(nit.startsWith('901594919')&&!c.imV){const t=(c.hturnos||[]).find(x=>x.code==='IM');if(t&&Array.isArray(t.d))t.d=t.d.map((r,i)=>i<6&&r?{...r,i:'10:00',f:'18:00'}:r);c.imV=1;ch=true} // dic. 2026: intermedio Morato de 10 a. m. a 6 p. m.
   if(nit.startsWith('901594919')&&!c.semDomV){hMigrarSemana(D,true);c.semDomV=1;ch=true}
   if(nit.startsWith('901594919')&&!c.descPendV){const P={'79759770':4,'1026583393':4,'52365770':1};Object.values(D.emps||{}).forEach(e=>{const d=String(e.doc||'').replace(/\D/g,'');if(P[d]!=null&&e.descPend==null)e.descPend=P[d]});c.descPendV=1;ch=true} // Jhon Alexander Niño 4, José Luis Moreno 4, Alexandra Penagos 1
   if(nit.startsWith('901594919')&&!c.semLunV){hMigrarSemana(D,1);c.semLunV=1;ch=true} // Escalautos (dic. 2026): la semana de horarios vuelve a ir de lunes a domingo
