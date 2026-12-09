@@ -5890,7 +5890,26 @@ function bindPerm(){const L=thD().perm;
 }
 /* ================= 3. dotación ================= */
 const ENTREGAS=[[1,'30 de abril','04-30'],[2,'31 de agosto','08-31'],[3,'20 de diciembre','12-20']];
-function dotDerecho(e,anio,n){const lim=`${anio}-${ENTREGAS[n-1][2]}`;if(!e.ingreso||e.ingreso>addDays(lim,-90))return false;if(e.retiro&&e.retiro<lim)return false;return (salarioEn(e,{ini:lim})||+e.salario||0)<=2*S.config.smmlv}
+function dotDerecho(e,anio,n){const lim=`${anio}-${ENTREGAS[n-1][2]}`;if(!e.ingreso||e.ingreso>=addMeses(lim,-3))return false;if(typeof esContratista==='function'&&esContratista(e))return false;if(e.retiro&&e.retiro<lim)return false;return (salarioEn(e,{ini:lim})||+e.salario||0)<=2*S.config.smmlv}
+function dotMotivo(e,anio,n){const lim=`${anio}-${ENTREGAS[n-1][2]}`,s=salarioEn(e,{ini:lim})||+e.salario||0;if(!e.ingreso)return 'Sin fecha de ingreso';if(e.ingreso>=addMeses(lim,-3))return `No cumple más de 3 meses al ${fCorta(lim)} (ingresó el ${fCorta(e.ingreso)})`;if(e.retiro&&e.retiro<lim)return `Se retiró el ${fCorta(e.retiro)}`;if(s>2*S.config.smmlv)return `Devenga más de 2 SMMLV (${money(s)})`;return ''}
+async function excelDot(anio,n){
+  if(typeof ExcelJS==='undefined'){toast('No se pudo cargar el generador de Excel. Revise la conexión.');return}
+  const c=S.config,lim=`${anio}-${ENTREGAS[n-1][2]}`,L=thD().dot,tope=2*c.smmlv,emps=ordenSedes(empAll().filter(e=>!esContratista(e)&&(e.activo!==false||(e.retiro&&e.retiro>=`${anio}-01-01`)))),reg=e=>L.find(x=>x.empId===e.id&&x.anio===anio&&x.n===n);
+  const si=emps.filter(e=>dotDerecho(e,anio,n)),no=emps.filter(e=>!dotDerecho(e,anio,n));
+  const wb=new ExcelJS.Workbook(),NAVY='FF'+DC(),bd={style:'thin',color:{argb:'FFC9CED8'}},BOX={top:bd,left:bd,bottom:bd,right:bd};
+  const meses=e=>{if(!e.ingreso)return '';const d=d360(e.ingreso,lim);return Math.floor(d/30)+' meses'+(d%30?' y '+(d%30)+' días':'')};
+  const hoja=(nom,tit,cols,anchos,filas)=>{const ws=wb.addWorksheet(nom,{views:[{state:'frozen',ySplit:4}],pageSetup:{orientation:'landscape',fitToPage:true,fitToWidth:1,fitToHeight:0}});
+    ws.mergeCells(1,1,1,cols.length);ws.getCell(1,1).value=tit;ws.getCell(1,1).font={bold:true,size:14,color:{argb:NAVY}};
+    ws.mergeCells(2,1,2,cols.length);ws.getCell(2,1).value=`${c.empresa||''} · NIT ${c.nit||''} · Entrega No. ${n} de ${anio}, fecha límite ${ENTREGAS[n-1][1]} · Tienen derecho quienes llevan más de 3 meses en la empresa y devengan hasta 2 SMMLV (${money(tope)}) · Art. 230 CST`;ws.getCell(2,1).font={size:9,color:{argb:'FF5B6170'}};ws.getCell(2,1).alignment={wrapText:true};ws.getRow(2).height=28;
+    cols.forEach((t,i)=>{const x=ws.getCell(4,i+1);x.value=t;x.font={bold:true,color:{argb:'FFFFFFFF'},size:10};x.fill={type:'pattern',pattern:'solid',fgColor:{argb:NAVY}};x.alignment={wrapText:true,vertical:'middle',horizontal:'center'};x.border=BOX;ws.getColumn(i+1).width=anchos[i]});ws.getRow(4).height=32;
+    filas.forEach((r,j)=>{const row=ws.getRow(5+j);r.forEach((v,i)=>{const x=row.getCell(i+1);x.value=v;x.border=BOX;x.font={size:10};x.alignment={vertical:'middle',wrapText:true};if(typeof v==='number'&&v>=1000)x.numFmt='#,##0'});row.height=24});
+    return ws};
+  hoja('Con derecho',`PERSONAS CON DERECHO A DOTACIÓN · ENTREGA ${n} DE ${anio}`,['#','Nombre','Cédula','Cargo','Sede','Fecha de ingreso',`Tiempo al ${fCorta(lim)}`,'Salario','Tallas','Estado','Firma de recibido'],[5,34,14,26,18,13,18,14,16,20,26],
+    si.map((e,i)=>{const r=reg(e);return [i+1,e.nombre,String(e.doc||''),e.cargo||'',e.sede||'',fCorta(e.ingreso||''),meses(e),Math.round(salarioEn(e,{ini:lim})||+e.salario||0),e.tallas||'',r?'Entregada el '+fCorta(r.fecha):'Pendiente','']}));
+  hoja('No aplican',`PERSONAS QUE NO APLICAN A DOTACIÓN · ENTREGA ${n} DE ${anio}`,['#','Nombre','Cédula','Cargo','Sede','Fecha de ingreso','Salario','Motivo'],[5,34,14,26,18,13,14,48],
+    no.map((e,i)=>[i+1,e.nombre,String(e.doc||''),e.cargo||'',e.sede||'',fCorta(e.ingreso||''),Math.round(salarioEn(e,{ini:lim})||+e.salario||0),dotMotivo(e,anio,n)]));
+  const buf=await wb.xlsx.writeBuffer(),a=document.createElement('a');a.href=URL.createObjectURL(new Blob([buf],{type:'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet'}));a.download=`Dotacion entrega ${n} de ${anio}.xlsx`;a.click();setTimeout(()=>URL.revokeObjectURL(a.href),4000);
+  toast(`Dotación entrega ${n} de ${anio}: ${si.length} con derecho, ${no.length} no aplican.`)}
 async function wordActaDot(lista,anio,n){FONT_ACT=fuenteDe('ctr');try{const brk='<w:p><w:r><w:br w:type="page"/></w:r></w:p>';
   const body=lista.map(({e,x})=>{let b=wP(wR('ACTA DE ENTREGA DE DOTACIÓN',{b:true,sz:24}),{jc:'center',after:60})+wP(wR(`Entrega No. ${n} de ${anio} (fecha límite ${ENTREGAS[n-1][1]}) · Artículo 230 del Código Sustantivo del Trabajo`,{sz:18,color:'555B66'}),{jc:'center',after:200});
     b+=wTbl([['Trabajador',`${e.nombre} · C.C. ${cedula(e.doc)}`],['Cargo / sede',`${e.cargo||''} · ${e.sede||''}`],['Fecha de entrega',fCorta(x.fecha)]].map(([a,v])=>[{t:a,b:true,fill:'D9D9D9',sz:19},{t:v,sz:19}]),[2600,6238])+wP('',{after:160});
@@ -5904,8 +5923,8 @@ function renderDot(){
   const emps=empAll().filter(e=>e.activo!==false||(e.retiro&&e.retiro>=`${anio}-01-01`)),reg=e=>L.find(x=>x.empId===e.id&&x.anio===anio&&x.n===n);
   const der=emps.filter(e=>dotDerecho(e,anio,n)),pend=der.filter(e=>!reg(e));
   let h=`<div class="bar"><label class="f">Año<input type="number" id="dtA" value="${anio}" style="width:90px"></label><label class="f">Entrega<select id="dtN">${ENTREGAS.map(([k,l])=>`<option value="${k}"${k===n?' selected':''}>${k}. Hasta el ${l}</option>`).join('')}</select></label><span class="grow"></span>
-    ${PERM.write&&pend.length?`<button class="primary" id="dtAll">Registrar entrega a los ${pend.length} pendientes</button>`:''}<button class="free" id="dtActas">Actas de entrega (Word)</button></div>
-  <p class="note">Tienen derecho quienes ganan hasta 2 SMMLV (${money(2*c.smmlv)}) y llevan más de 3 meses en la empresa a la fecha de la entrega: un vestido y un par de zapatos adecuados a la labor, en especie y no en dinero (arts. 230 a 234 CST). Elementos por defecto: <b>${esc(items.split('|').join(', '))}</b>${PERM.write&&!TH.editIt?' · <button class="ghost" id="dtIt" style="padding:0 6px">Cambiar</button>':''}</p>
+    ${PERM.write&&pend.length?`<button class="primary" id="dtAll">Registrar entrega a los ${pend.length} pendientes</button>`:''}<button class="free" id="dtXls">Descargar Excel</button><button class="free" id="dtActas">Actas de entrega (Word)</button></div>
+  <p class="note">Tienen derecho quienes ganan hasta 2 SMMLV (${money(2*c.smmlv)}) y llevan más de 3 meses en la empresa a la fecha de la entrega (${fCorta(`${anio}-${ENTREGAS[n-1][2]}`)}): un vestido y un par de zapatos adecuados a la labor, en especie y no en dinero (arts. 230 a 234 CST). Elementos por defecto: <b>${esc(items.split('|').join(', '))}</b>${PERM.write&&!TH.editIt?' · <button class="ghost" id="dtIt" style="padding:0 6px">Cambiar</button>':''}</p>
   ${TH.editIt?`<div class="bar"><label class="f grow">Elementos separados por | con la cantidad entre paréntesis<input id="dtItV" value="${esc(items)}"></label><button class="primary" id="dtItS">Guardar elementos</button></div>`:''}
   <div class="kpis"><div class="panel kpi"><div class="k">Con derecho</div><div class="v">${der.length}</div></div><div class="panel kpi"><div class="k">Entregadas</div><div class="v">${der.length-pend.length}</div></div><div class="panel kpi"><div class="k">Pendientes</div><div class="v">${pend.length}</div></div></div>
   <div class="panel scroll"><table><thead><tr><th class="sticky">Trabajador</th><th>Cargo</th><th class="n">Salario</th><th>Derecho</th><th>Entrega</th><th></th></tr></thead><tbody>${emps.map(e=>{const r=reg(e),d=dotDerecho(e,anio,n);return `<tr><td class="sticky"><b>${esc(e.nombre)}</b></td><td>${esc(e.cargo||'')}</td><td class="n">${money(salarioEn(e,{ini:`${anio}-${ENTREGAS[n-1][2]}`})||+e.salario||0)}</td><td>${d?'<span class="pill good">Sí</span>':'<span class="pill mute">No</span>'}</td>
@@ -5922,6 +5941,7 @@ function bindDot(){const c=S.config,hoy=todayCO(),anio=TH.dotAnio||+hoy.slice(0,
   const all=$('#dtAll');if(all)all.onclick=()=>{empAll().filter(e=>(e.activo!==false)&&dotDerecho(e,anio,n)&&!L.find(x=>x.empId===e.id&&x.anio===anio&&x.n===n)).forEach(e=>reg(e.id));persist('th');renderTH();toast('Entregas registradas')};
   document.querySelectorAll('[data-dtx]').forEach(b=>b.onclick=()=>{const t=thD();t.dot=t.dot.filter(x=>x.id!==b.dataset.dtx);persist('th');renderTH()});
   document.querySelectorAll('[data-dtw]').forEach(b=>b.onclick=()=>{const x=L.find(y=>y.id===b.dataset.dtw);wordActaDot([{e:S.emps[x.empId]||{},x}],x.anio,x.n)});
+  {const bx=$('#dtXls');if(bx)bx.onclick=()=>excelDot(anio,n).catch(er=>{console.error(er);toast('No se pudo generar el Excel: '+(er.message||er))})}
   $('#dtActas').onclick=()=>{const ls=L.filter(x=>x.anio===anio&&x.n===n&&S.emps[x.empId]).map(x=>({e:S.emps[x.empId],x}));if(!ls.length)return toast('No hay entregas registradas en esta fecha');wordActaDot(ls,anio,n)};
 }
 /* ================= 4. expediente y documentos de ingreso ================= */
