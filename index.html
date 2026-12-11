@@ -3380,6 +3380,64 @@ async function plantilla(){
   await guardarArchivo(`plantilla_empleados_${nrm(S.config.empresa||'empresa').replace(/[^a-z0-9]+/gi,'_').replace(/^_|_$/g,'').toUpperCase()}.xlsx`,new Blob([XLSX.write(wb,{bookType:'xlsx',type:'array'})],{type:'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet'}));
 }
 
+/* ===================== hoja de vida corporativa (Excel que se diligencia y se vuelve a cargar) ===================== */
+const HVC_EMP=[['DATOS PERSONALES',[['nombre','Nombres y apellidos','ro'],['tipoDoc','Tipo de documento (CC, CE, PEP, PPT, Pasaporte)'],['doc','Número de documento','id'],['nacimiento','Fecha de nacimiento (dd/mm/aaaa)','f']]],
+ ['DATOS DE CONTACTO',[['dir','Dirección de residencia'],['localidad','Barrio o localidad'],['ciudadRes','Ciudad donde vive'],['deptoRes','Departamento'],['tel','Celular','t'],['correo','Correo electrónico','m']]],
+ ['EN CASO DE EMERGENCIA LLAMAR A',[['emerNombre','Nombre completo'],['emerPar','Parentesco'],['emerTel','Celular o teléfono','t']]],
+ ['SEGURIDAD SOCIAL',[['eps','EPS'],['afp','Fondo de pensiones'],['fces','Fondo de cesantías']]],
+ ['CUENTA PARA EL PAGO DE NÓMINA',[['c.banco','Banco o billetera digital'],['c.tipoCuenta','Tipo de cuenta (ahorros o corriente)'],['c.cuenta','Número de cuenta']]],
+ ['DOTACIÓN',[['tallas','Tallas (camisa, pantalón, calzado)']]]];
+const HVC_PS=[['DATOS PERSONALES',[['nombre','Nombres y apellidos','ro'],['tipoDoc','Tipo de documento (CC, CE, PEP, PPT, Pasaporte)'],['doc','Número de documento','id'],['expedida','Lugar de expedición']]],
+ ['DATOS DE CONTACTO',[['direccion','Dirección de residencia'],['ciudad','Ciudad de domicilio'],['cel','Celular','t'],['correo','Correo electrónico','m']]],
+ ['EN CASO DE EMERGENCIA LLAMAR A',[['emNom','Nombre completo'],['emPar','Parentesco'],['emCel','Celular o teléfono','t']]],
+ ['SEGURIDAD SOCIAL',[['eps','EPS'],['afp','Fondo de pensiones'],['arl','ARL']]],
+ ['CUENTA PARA EL PAGO DE HONORARIOS',[['banco','Banco o billetera digital'],['cuenta','Número de cuenta']]]];
+function hvcVal(kind,x,k){if(!x)return '';if(kind==='emp'&&k.startsWith('c.'))return (cuenta(x.id)||{})[k.slice(2)]||'';const v=x[k];if(v==null)return '';if(/^\d{4}-\d{2}-\d{2}$/.test(String(v)))return fCorta(v);return String(v)}
+async function hvcHoja(wb,kind,x){const c=S.config,F=kind==='emp'?HVC_EMP:HVC_PS,NAVY='FF'+DC(),bd={style:'thin',color:{argb:'FF9AA3B2'}},BOX={top:bd,left:bd,bottom:bd,right:bd};
+  let nom=x?String(x.nombre||'').slice(0,28).replace(/[\\\/\?\*\[\]:]/g,''):'En blanco';let n=nom,i=2;while(wb.getWorksheet(n))n=nom.slice(0,25)+' '+(i++);
+  const ws=wb.addWorksheet(n,{pageSetup:{paperSize:1,orientation:'portrait',fitToPage:true,fitToWidth:1,fitToHeight:0,margins:{left:.5,right:.5,top:.5,bottom:.5,header:.2,footer:.2}}});
+  ws.getColumn(1).width=4;ws.getColumn(1).hidden=true;ws.getColumn(2).width=40;ws.getColumn(3).width=52;
+  ws.getCell('A1').value='HVC|'+kind;
+  ws.mergeCells('B1:C1');ws.getCell('B1').value=(c.empresa||'').toUpperCase();ws.getCell('B1').font={bold:true,size:13,color:{argb:NAVY}};ws.getCell('B1').alignment={horizontal:'center'};
+  ws.mergeCells('B2:C2');ws.getCell('B2').value='HOJA DE VIDA CORPORATIVA · '+(kind==='emp'?'EMPLEADO':'PRESTADOR DE SERVICIOS');ws.getCell('B2').font={bold:true,size:12};ws.getCell('B2').alignment={horizontal:'center'};
+  ws.mergeCells('B3:C3');ws.getCell('B3').value='Diligencie o corrija sus datos en la columna de la derecha y devuelva este archivo a Talento Humano. Al cargarlo en la plataforma, su información queda actualizada.';ws.getCell('B3').font={size:9,italic:true,color:{argb:'FF5B6170'}};ws.getCell('B3').alignment={wrapText:true};ws.getRow(3).height=28;
+  let r=5;for(const [sec,L] of F){if(kind==='emp'&&sec.startsWith('CUENTA')&&!PERM.cuentas)continue;
+    ws.mergeCells(r,2,r,3);const h=ws.getCell(r,2);h.value=sec;h.font={bold:true,color:{argb:'FFFFFFFF'}};h.fill={type:'pattern',pattern:'solid',fgColor:{argb:NAVY}};r++;
+    for(const [k,l,t] of L){ws.getCell(r,1).value=k;const a=ws.getCell(r,2),b=ws.getCell(r,3);a.value=l;a.font={size:10,bold:true};a.fill={type:'pattern',pattern:'solid',fgColor:{argb:'FFE8ECF4'}};a.border=BOX;a.alignment={vertical:'middle',wrapText:true};
+      b.value=hvcVal(kind,x,k);b.numFmt='@';b.border=BOX;b.font={size:11};b.alignment={vertical:'middle'};ws.getRow(r).height=22;r++}
+    r++}
+  ws.mergeCells(r,2,r,3);ws.getCell(r,2).value='Autorizo a '+(c.empresa||'la empresa')+' a tratar mis datos personales para la gestión de la relación '+(kind==='emp'?'laboral':'contractual')+' y para contactar a la persona indicada en caso de emergencia, conforme a la Ley 1581 de 2012. Declaro que la información es verdadera.';ws.getCell(r,2).alignment={wrapText:true};ws.getCell(r,2).font={size:9};ws.getRow(r).height=40;r+=3;
+  ws.getCell(r,2).value='Firma: ______________________________';ws.getCell(r,3).value='Fecha: ____ / ____ / ________';return ws}
+async function hvcDescargar(kind,sel){if(typeof ExcelJS==='undefined')return toast('No se pudo cargar el generador de Excel. Revise la conexión.');
+  const lista=kind==='emp'?ordenSedes(empAll().filter(e=>e.activo!==false&&(!e.retiro||e.retiro>=todayCO()))):psAll().filter(p=>!p.retirado);
+  const wb=new ExcelJS.Workbook();let nombre;
+  if(sel==='todos'){for(const x of lista)await hvcHoja(wb,kind,x);nombre=`Hojas de vida corporativas ${kind==='emp'?'empleados':'prestadores'}.xlsx`}
+  else{const x=sel?lista.find(y=>y.id===sel):null;await hvcHoja(wb,kind,x);nombre=`Hoja de vida corporativa ${x?x.nombre:'en blanco'}.xlsx`}
+  const buf=await wb.xlsx.writeBuffer();await guardarArchivo(nombre,new Blob([buf],{type:'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet'}))}
+function hvcFecha(v){if(v instanceof Date&&!isNaN(v))return ymd(new Date(Date.UTC(v.getFullYear(),v.getMonth(),v.getDate())));if(typeof v==='number'&&v>20000)return ymd(new Date(Date.UTC(1899,11,30)+v*864e5));const s=String(v||'').trim();let m=/^(\d{4})-(\d{2})-(\d{2})/.exec(s);if(m)return m[0];m=/^(\d{1,2})\s*[\/.-]\s*(\d{1,2})\s*[\/.-]\s*(\d{4})$/.exec(s);if(m)return `${m[3]}-${m[2].padStart(2,'0')}-${m[1].padStart(2,'0')}`;return null}
+async function hvcCargar(files){if(typeof XLSX==='undefined')throw 'No se pudo cargar el lector de Excel. Revise la conexión.';const out=[];
+  for(const file of files){const wb=XLSX.read(await file.arrayBuffer(),{cellDates:true});let hojas=0;
+    for(const sn of wb.SheetNames){const rows=XLSX.utils.sheet_to_json(wb.Sheets[sn],{header:1,defval:'',raw:true});const mk=String((rows[0]||[])[0]||'');if(!mk.startsWith('HVC|'))continue;hojas++;
+      const kind=mk.slice(4),F=(kind==='emp'?HVC_EMP:HVC_PS).flatMap(([sec,L])=>L.map(([k,l,t])=>[k,/^EN CASO/.test(sec)?'contacto de emergencia ('+l.toLowerCase()+')':l.replace(/ \(.*\)$/,''),t])),V={};rows.forEach(r=>{const k=String(r[0]||'').trim();if(k&&F.some(f=>f[0]===k))V[k]=r[2]});
+      const docN=String(V.doc??'').replace(/\D/g,''),nom=String(V.nombre||'').trim();
+      let x=null;if(kind==='emp'){x=empAll().find(e=>docN&&String(e.doc||'').replace(/\D/g,'')===docN)||(nom?empAll().find(e=>nrm(e.nombre)===nrm(nom)):null);if(!x){out.push(`<b>${esc(nom||sn)}</b>: no está en Empleados${docN?' (cédula '+esc(docN)+')':''}. Créelo primero y vuelva a cargar la hoja.`);continue}}
+      else{if(!(typeof psAll==='function'))continue;x=psAll().find(p=>docN&&String(p.doc||'').replace(/\D/g,'')===docN)||(nom?psAll().find(p=>nrm(p.nombre)===nrm(nom)):null);if(!x){if(!nom){out.push(`Hoja «${esc(sn)}»: sin nombre ni documento.`);continue}x=psNuevo({nombre:nom.toUpperCase(),inicio:todayCO()});out.push(`<b>${esc(x.nombre)}</b>: prestador nuevo creado.`)}}
+      const cam=[];for(const [k,l,t] of F){if(t==='ro')continue;let v=V[k];if(v===undefined||v===null||String(v).trim()==='')continue;
+        if(t==='f'){v=hvcFecha(v);if(!v)continue}else if(t==='t'||t==='id'){v=String(v).replace(/\.0$/,'').trim();if(t==='id')v=v.replace(/[^\dA-Za-z]/g,'')}else if(t==='m'){v=String(v).trim().toLowerCase()}else v=String(v).trim();
+        if(kind==='emp'&&k.startsWith('c.')){if(!PERM.cuentas)continue;const cu=S.cuentas[x.id]=S.cuentas[x.id]||{},kk=k.slice(2);if(String(cu[kk]||'')!==v){cu[kk]=v;cam.push(l)}continue}
+        if(String(x[k]??'')!==v){x[k]=v;cam.push(l)}}
+      try{if(kind==='emp')await guardarDocEmp(x,'Hoja de vida corporativa',file);else await psGuardarDoc(x,'Hoja de vida corporativa',file)}catch(er){}
+      if(kind==='emp')persist('emp',x.id);else persist('ps');
+      out.push(`<b>${esc(x.nombre)}</b>: ${cam.length?'actualizado '+esc(cam.join(', ')):'sin cambios'}.`);try{bitacora(`Cargó la hoja de vida corporativa de ${x.nombre}${cam.length?' ('+cam.join(', ')+')':''}`)}catch(e){}}
+    if(!hojas)out.push(`«${esc(file.name)}» no es una hoja de vida corporativa descargada de la plataforma.`)}
+  return out.join('<br>')||'No se encontró información para cargar.'}
+function hvcPanel(kind){const lista=kind==='emp'?ordenSedes(empAll().filter(e=>e.activo!==false&&(!e.retiro||e.retiro>=todayCO()))):psAll().filter(p=>!p.retirado),msg=kind==='emp'?UI.hvMsg:PSV.hvMsg;
+  return `<details class="panel" style="margin:10px 0"${msg?' open':''}><summary style="cursor:pointer"><b>Hoja de vida corporativa</b> <span class="status">dirección, teléfono, correo, contacto de emergencia y más</span></summary>
+  <p class="note">Descargue el formato en Excel (ya trae los datos que hay en la plataforma), envíelo a la persona para que lo diligencie y cárguelo de nuevo: la información se actualiza sola y el archivo queda en su expediente. Puede cargar varios archivos a la vez.</p>
+  <div class="bar"><select id="hv_${kind}_sel" aria-label="Persona"><option value="">En blanco (persona nueva)</option><option value="todos">Todos (una hoja por persona)</option>${lista.map(x=>`<option value="${x.id}">${esc(x.nombre)}</option>`).join('')}</select><button class="free" id="hv_${kind}_dl">Descargar formato</button>${PERM.write?`<label class="free" style="cursor:pointer"><input type="file" id="hv_${kind}_up" accept=".xlsx,.xls" multiple hidden><span class="btn" style="display:inline-block;border:1px solid var(--line);border-radius:7px;padding:7px 12px;background:var(--surface)">Cargar hojas de vida diligenciadas</span></label>`:''}</div>
+  ${msg?`<div class="alert info" style="margin-top:8px">${msg}</div>`:''}</details>`}
+function hvcBind(kind,rerender){const dl=$(`#hv_${kind}_dl`);if(dl)dl.onclick=()=>hvcDescargar(kind,$(`#hv_${kind}_sel`).value).catch(e=>{console.error(e);toast('No se pudo generar: '+(e.message||e))});
+  const up=$(`#hv_${kind}_up`);if(up)up.onchange=async()=>{const fs=[...up.files];if(!fs.length)return;try{const m=await hvcCargar(fs);if(kind==='emp')UI.hvMsg=m;else PSV.hvMsg=m}catch(e){toast(typeof e==='string'?e:'No se pudo leer el archivo: '+(e.message||e))}rerender()}}
 /* ===================== vista: empleados ===================== */
 function renderEmps(){
   const c=S.config,e=UI.editEmp?S.emps[UI.editEmp]||{}:{},cu=UI.editEmp?cuenta(UI.editEmp):{},isNew=!UI.editEmp;
@@ -3417,6 +3475,7 @@ function renderEmps(){
     <div style="align-self:end"><button class="primary" type="submit">${isNew?'Agregar':'Guardar cambios'}</button></div>
   </form>
   ${panelCumples()}
+  ${hvcPanel('emp')}
   <div class="section"><div class="bar"><h2 class="grow">Empleados (${empFilt().length})</h2>${sedeSelect('eFil')}</div>`;
   const list=empFilt();
   {const g={};empAll().filter(x=>!x.retiro||x.retiro>=todayCO()).forEach(x=>{const k1=String(x.doc||'').replace(/\D/g,''),k2=nrm(x.nombre||'').replace(/\s+/g,' ').trim();[k1&&'d'+k1,k2&&'n'+k2].filter(Boolean).forEach(k=>(g[k]=g[k]||new Set()).add(x.id))});
@@ -3455,6 +3514,7 @@ function renderEmps(){
     alimentarListas(S.emps[id],S.cuentas[id]);
     persist('emp',id);toast(UI.editEmp?'Cambios guardados':'Empleado agregado');UI.editEmp=null;renderEmps()};
   const ec=$('#eCancel');if(ec)ec.onclick=()=>{UI.editEmp=null;renderEmps()};
+  hvcBind('emp',renderEmps);
   $('#eFil').onchange=ev=>{UI.sede=ev.target.value;saveUI();renderEmps()};
   document.querySelectorAll('[data-ed]').forEach(b=>b.onclick=()=>{UI.editEmp=b.dataset.ed;renderEmps();$('#eForm').scrollIntoView({block:'start'})});
   document.querySelectorAll('[data-ppab]').forEach(b=>b.onclick=()=>{UI.pp=b.dataset.ppab;renderEmps();const d=$('#ppDet');if(d)d.scrollIntoView({block:'start'})});
@@ -6653,7 +6713,7 @@ function psVistaLista(){const L=psAll(),act=L.filter(p=>!p.retirado),ret=L.filte
   let h=`<p class="note" style="margin-top:0">Asesores comerciales vinculados por contrato de prestación de servicios. No entran en la nómina, las prestaciones ni la planilla de empleados: aquí se llevan sus documentos, su contrato, sus ventas, sus honorarios y su seguridad social como independientes.</p>
   <div class="bar"><select class="free" id="psF"><option value="act"${PSV.filtro==='act'?' selected':''}>Activos (${act.length})</option><option value="ret"${PSV.filtro==='ret'?' selected':''}>Retirados (${ret.length})</option><option value="todos"${PSV.filtro==='todos'?' selected':''}>Todos (${L.length})</option></select>
    <input class="free" id="psQ" placeholder="Buscar por nombre, cédula o equipo" value="${esc(PSV.q)}" style="min-width:240px"><span class="grow"></span>
-   ${PERM.write?`<button class="free primary" id="psNew">Agregar prestador</button><label class="free" style="cursor:pointer"><input type="file" id="psImp" accept=".xlsx,.xls" hidden><span class="btn" style="display:inline-block;border:1px solid var(--line);border-radius:7px;padding:7px 12px;background:var(--surface)">Importar listado de Excel</span></label>`:''}<button class="free" id="psXls">Descargar listado (Excel)</button></div>`;
+   ${PERM.write?`<button class="free primary" id="psNew">Agregar prestador</button><label class="free" style="cursor:pointer"><input type="file" id="psImp" accept=".xlsx,.xls" hidden><span class="btn" style="display:inline-block;border:1px solid var(--line);border-radius:7px;padding:7px 12px;background:var(--surface)">Importar listado de Excel</span></label>`:''}<button class="free" id="psXls">Descargar listado (Excel)</button></div>`+hvcPanel('ps');
   if(PSV.imp)h+=`<div class="alert info">${PSV.imp}</div>`;
   if(!L.length)return h+`<div class="panel empty"><b>Todavía no hay prestadores</b>Use «Importar listado de Excel» con el archivo «Datos Asesores Freelance» (trae el listado de activos y retirados y el historial de seguridad social de cada mes) o agréguelos uno por uno.</div>`;
   const nd=p=>{const ds=p.docs||[];return PS_DOCS.filter(t=>ds.some(d=>d.tipo===t)).length};
@@ -6754,7 +6814,7 @@ function psNuevo(o){const d=psD(),id='p'+Math.random().toString(36).slice(2,9);d
 function bindPSLista(){const f=$('#psF');if(f)f.onchange=()=>{PSV.filtro=f.value;renderPS()};const q=$('#psQ');if(q)q.oninput=()=>{PSV.q=q.value;clearTimeout(PSV.qt);PSV.qt=setTimeout(()=>{renderPS();const n=$('#psQ');if(n){n.focus();n.setSelectionRange(n.value.length,n.value.length)}},250)};
   const nw=$('#psNew');if(nw)nw.onclick=()=>{const p=psNuevo({nombre:'NUEVO PRESTADOR',inicio:todayCO()});PSV.id=p.id;PSV.filtro='act';bitacora('Agregó un prestador de servicios');persist('ps');renderPS();setTimeout(()=>{const i=document.querySelector('[data-pf="nombre"]');if(i){i.focus();i.select()}},50)};
   const im=$('#psImp');if(im)im.onchange=async()=>{const fl=im.files[0];if(!fl)return;try{if(typeof XLSX==='undefined')throw 'No se pudo cargar el lector de Excel. Revise la conexión.';const wb=XLSX.read(await fl.arrayBuffer(),{cellDates:true});const sh={};wb.SheetNames.forEach(n=>sh[n]=XLSX.utils.sheet_to_json(wb.Sheets[n],{header:1,defval:'',raw:true}));PSV.imp=psImportar(sh);persist('ps');renderPS()}catch(e){console.error(e);toast(typeof e==='string'?e:'No se pudo leer el archivo: '+(e.message||e))}};
-  $('#psXls').onclick=psXlsLista;
+  $('#psXls').onclick=psXlsLista;hvcBind('ps',renderPS);
   document.querySelectorAll('[data-psab]').forEach(b=>b.onclick=()=>{PSV.id=PSV.id===b.dataset.psab?null:b.dataset.psab;PSV.ask=null;renderPS();if(PSV.id)setTimeout(()=>{const x=$('#psFicha');if(x)x.scrollIntoView({block:'start'})},40)});
   document.querySelectorAll('[data-psdl]').forEach(b=>b.onclick=()=>{PSV.ask='del:'+b.dataset.psdl;renderPS()});document.querySelectorAll('[data-psdn]').forEach(b=>b.onclick=()=>{PSV.ask=null;renderPS()});
   document.querySelectorAll('[data-psdx]').forEach(b=>b.onclick=()=>psEliminar(psD().lista[b.dataset.psdx]));
