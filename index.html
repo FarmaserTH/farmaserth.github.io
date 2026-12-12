@@ -3458,10 +3458,39 @@ function hvcPanel(kind){const lista=kind==='emp'?ordenSedes(empAll().filter(e=>e
   ${msg?`<div class="alert info" style="margin-top:8px">${msg}</div>`:''}</details>`}
 function hvcBind(kind,rerender){const dl=$(`#hv_${kind}_dl`);if(dl)dl.onclick=()=>hvcDescargar(kind,$(`#hv_${kind}_sel`).value).catch(e=>{console.error(e);toast('No se pudo generar: '+(e.message||e))});
   const up=$(`#hv_${kind}_up`);if(up)up.onchange=async()=>{const fs=[...up.files];if(!fs.length)return;try{const m=await hvcCargar(fs);if(kind==='emp')UI.hvMsg=m;else PSV.hvMsg=m}catch(e){toast(typeof e==='string'?e:'No se pudo leer el archivo: '+(e.message||e))}rerender()}}
+/* búsqueda rápida de empleados (arriba en Empleados, sin bajar por la lista) */
+function empBusHTML(){return `<div class="panel" style="margin:0 0 12px;padding:10px 12px"><div class="bar" style="margin:0"><label class="f" style="flex:1;min-width:240px;margin:0">Buscar empleado<input id="eBus" type="search" autocomplete="off" placeholder="Nombre, cédula, cargo o sede" value="${esc(UI.empBus||'')}"></label></div><div id="eBusR">${empBusRes()}</div></div>`}
+function empBusRes(){const q=nrm(UI.empBus||'').trim();if(!q)return '';const qd=q.replace(/\D/g,'');
+  const L=empAll().filter(e=>{const t=nrm([e.nombre,e.cargo,e.sede].join(' '));return q.split(/\s+/).every(w=>t.includes(w))||(qd.length>=3&&String(e.doc||'').replace(/\D/g,'').includes(qd))}).slice(0,12);
+  if(!L.length)return '<p class="status" style="margin:8px 0 0">No hay empleados con ese dato.</p>';
+  return `<div class="tw" style="margin-top:8px"><table><tbody>${L.map(e=>`<tr><td><b>${esc(e.nombre)}</b>${e.retiro&&e.retiro<todayCO()?' <span class="pill mute">Retirado</span>':''}<br><span class="status">C.C. ${esc(e.doc||'—')} · ${esc(e.cargo||'')} · ${esc(e.sede||'')}</span></td><td style="text-align:right;white-space:nowrap"><button class="ghost free" data-ebed="${e.id}">Editar</button><button class="ghost free" data-ebver="${e.id}">Ver en la lista</button><button class="ghost free" data-ebpp="${e.id}">Periodo de prueba</button></td></tr>`).join('')}</tbody></table></div>`}
+function empBusBind(){const i=$('#eBus');if(!i)return;const R=()=>{const r=$('#eBusR');if(r){r.innerHTML=empBusRes();empBusBtns()}};i.oninput=()=>{UI.empBus=i.value;R()};empBusBtns()}
+function empIrFila(id){const b=document.querySelector(`#v-empleados [data-ed="${CSS.escape(id)}"]`);const tr=b&&b.closest('tr');if(!tr){toast('No aparece en la lista con el filtro de centro de costo actual');return}tr.scrollIntoView({block:'center'});tr.style.transition='background 1.2s';tr.style.background='#fff3bf';setTimeout(()=>{tr.style.background=''},1800)}
+function empBusBtns(){document.querySelectorAll('[data-ebed]').forEach(b=>b.onclick=()=>{UI.empVolver=null;UI.editEmp=b.dataset.ebed;renderEmps();const f=$('#eForm');if(f)f.scrollIntoView({block:'start'})});
+  document.querySelectorAll('[data-ebver]').forEach(b=>b.onclick=()=>{const e=S.emps[b.dataset.ebver];if(e&&UI.sede&&e.sede!==UI.sede){UI.sede='';saveUI();renderEmps()}empIrFila(b.dataset.ebver)});
+  document.querySelectorAll('[data-ebpp]').forEach(b=>b.onclick=()=>{UI.pp=b.dataset.ebpp;renderEmps();const d=$('#ppDet');if(d)d.scrollIntoView({block:'start'})})}
+/* evaluaciones del periodo de prueba: adjuntar el PDF desde Evaluación de desempeño */
+function evPPHTML(){const hoy=todayCO(),L=ordenSedes(empAll().filter(e=>e.activo!==false&&(!e.retiro||e.retiro>=hoy)&&e.ingreso&&(e.ingreso>=addMeses(hoy,-4)||(e.docsIng||[]).some(d=>/periodo de prueba/i.test(d.tipo)&&d.fecha>=addMeses(hoy,-4)))));
+  const otros=ordenSedes(empAll().filter(e=>e.activo!==false&&(!e.retiro||e.retiro>=hoy)&&!L.includes(e)));
+  return `<details class="panel" style="margin:12px 0"${EVV.ppOpen?' open':''} id="evPPd"><summary style="cursor:pointer"><b>Evaluaciones del periodo de prueba</b> <span class="status">${L.length} trabajador${L.length===1?'':'es'} con ingreso en los últimos 4 meses</span></summary>
+  <p class="note">Adjunte la evaluación del periodo de prueba diligenciada (PDF, Word o foto). Queda en el expediente del trabajador y, si el archivo trae texto, la app lee las calificaciones.</p>
+  ${L.length?`<div class="tw"><table><thead><tr><th>Trabajador</th><th>Ingreso</th><th>Vence el periodo</th><th>Estado</th><th>Evaluación adjunta</th><th></th></tr></thead><tbody>${L.map(e=>{const p=ppDe(e),ds=(e.docsIng||[]).filter(d=>/periodo de prueba/i.test(d.tipo));return `<tr><td><b>${esc(e.nombre)}</b><br><span class="status">${esc(e.cargo||'')}</span></td><td>${fCorta(e.ingreso)}</td><td>${p.venc?fCorta(p.venc):'—'}</td><td>${p.aprobado?'<span class="pill good">Aprobado</span>':p.venc&&p.venc<hoy?'<span class="pill mute">Vencido</span>':'<span class="pill warn">En periodo</span>'}</td><td>${ds.map(d=>`<button class="ghost free" data-evppv="${e.id}|${d.id}" title="Abrir">${esc(d.nombre)}</button>`).join('<br>')||'<span class="status">—</span>'}</td><td style="white-space:nowrap">${PERM.write?`<label class="ghost free btn" style="cursor:pointer;display:inline-flex;padding:4px 8px;border:1px dashed var(--line,#ccd);border-radius:8px">Adjuntar<input type="file" data-evpp="${e.id}" accept=".pdf,.doc,.docx,image/*" hidden></label>`:''}<button class="ghost free" data-evppo="${e.id}">Abrir</button></td></tr>`}).join('')}</tbody></table></div>`:'<p class="status">No hay trabajadores con ingreso reciente.</p>'}
+  ${PERM.write&&otros.length?`<div class="bar" style="margin-top:8px"><span class="status">Otro trabajador:</span><select id="evPPe" aria-label="Trabajador"><option value="">Elija…</option>${otros.map(e=>`<option value="${e.id}">${esc(e.nombre)}</option>`).join('')}</select><label class="free btn" style="cursor:pointer;display:inline-flex;padding:6px 10px;border:1px solid var(--line,#ccd);border-radius:8px">Adjuntar evaluación<input type="file" id="evPPf" accept=".pdf,.doc,.docx,image/*" hidden></label></div>`:''}</details>`}
+async function evPPSubir(e,f){try{await guardarDocEmp(e,'Evaluación del periodo de prueba',f)}catch(er){toast(typeof er==='string'?er:'No se pudo guardar el archivo');return}
+  let R=null;try{R=typeof ppLeerArchivo==='function'?await ppLeerArchivo(f):null}catch(er){}
+  const n=R?(R.items||[]).filter(Boolean).length:0,campos=R?['fecha','area','jefe','req','just','mejorar','reind','cont','carta','mismo','nivelar','valor','desde'].filter(k=>R[k]):[];
+  if(R&&(n||campos.length)){const P=e.prueba||(e.prueba={}),E=P.ev||(P.ev={});E.items=E.items||[];(R.items||[]).forEach((v,i)=>{if(v)E.items[i]=v});campos.forEach(k=>E[k]=R[k]);E.leido={archivo:f.name,fecha:todayCO(),items:n};persist('emp',e.id);toast(`Evaluación adjuntada y leída: ${n} calificaciones. Revísela en Periodo de prueba.`)}
+  else toast('Evaluación adjuntada al expediente del trabajador.');
+  try{bitacora(`Adjuntó la evaluación del periodo de prueba de ${e.nombre}`)}catch(x){}}
+function evPPBind(){const d=$('#evPPd');if(!d)return;d.ontoggle=()=>{EVV.ppOpen=d.open};
+  document.querySelectorAll('[data-evpp]').forEach(i=>i.onchange=async()=>{const e=S.emps[i.dataset.evpp],f=i.files[0];if(e&&f){await evPPSubir(e,f);renderTH()}});
+  const sf=$('#evPPf');if(sf)sf.onchange=async()=>{const e=S.emps[($('#evPPe')||{}).value],f=sf.files[0];if(!e){sf.value='';return toast('Elija primero el trabajador')}if(f){await evPPSubir(e,f);renderTH()}};
+  document.querySelectorAll('[data-evppv]').forEach(b=>b.onclick=async()=>{const [eid,did]=b.dataset.evppv.split('|'),e=S.emps[eid],dd=(e.docsIng||[]).find(x=>x.id===did);try{await guardarArchivo(dd.nombre,await leerDocEmp(e,dd))}catch(er){toast(typeof er==='string'?er:'No se pudo abrir el archivo')}});
+  document.querySelectorAll('[data-evppo]').forEach(b=>b.onclick=()=>{UI.tab='empleados';UI.pp=b.dataset.evppo;saveUI();render();const x=$('#ppDet');if(x)x.scrollIntoView({block:'start'})})}
 /* ===================== vista: empleados ===================== */
 function renderEmps(){
   const c=S.config,e=UI.editEmp?S.emps[UI.editEmp]||{}:{},cu=UI.editEmp?cuenta(UI.editEmp):{},isNew=!UI.editEmp;
-  let h=renderImport()+`<div class="bar section"><h2 class="grow">${isNew?'Agregar empleado':'Editar · '+esc(e.nombre)}</h2>${isNew?'':'<button class="ghost free" id="eCancel">Cancelar edición</button>'}</div>
+  let h=empBusHTML()+renderImport()+`<div class="bar section"><h2 class="grow">${isNew?'Agregar empleado':'Editar · '+esc(e.nombre)}</h2>${isNew?'':'<button class="ghost free" id="eCancel">Cancelar edición</button>'}</div>
   <form class="panel grid-form" id="eForm">
     <label class="f">Nombre completo<input id="eNom" required value="${esc(e.nombre||'')}"></label>
     <label class="f">Cédula<input id="eDoc" value="${esc(e.doc||'')}" inputmode="numeric"></label>
@@ -3532,11 +3561,11 @@ function renderEmps(){
     const ns=+$('#eNs').value,nd=$('#eNsD').value;if(ns&&nd){const L=(S.emps[id].salarios||[]).filter(x=>x.desde!==nd);L.push({desde:nd,valor:ns});S.emps[id].salarios=L.sort((a,b)=>a.desde<b.desde?-1:1)}else if(ns||nd){toast('Para programar un aumento escriba el valor y la fecha');}
     if(PERM.cuentas)S.cuentas[id]={banco:$('#eBan').value.trim(),tipoCuenta:$('#eTip').value,cuenta:$('#eCta').value.trim()};
     alimentarListas(S.emps[id],S.cuentas[id]);
-    persist('emp',id);toast(UI.editEmp?'Cambios guardados':'Empleado agregado');UI.editEmp=null;renderEmps()};
-  const ec=$('#eCancel');if(ec)ec.onclick=()=>{UI.editEmp=null;renderEmps()};
+    persist('emp',id);const vid=UI.editEmp;toast(UI.editEmp?'Cambios guardados':'Empleado agregado');UI.editEmp=null;renderEmps();if(UI.empVolver!=null&&vid){UI.empVolver=null;empIrFila(vid)}};
+  const ec=$('#eCancel');if(ec)ec.onclick=()=>{const vid=UI.editEmp;UI.editEmp=null;renderEmps();if(UI.empVolver!=null&&vid){UI.empVolver=null;empIrFila(vid)}};empBusBind();
   hvcBind('emp',renderEmps);
   $('#eFil').onchange=ev=>{UI.sede=ev.target.value;saveUI();renderEmps()};
-  document.querySelectorAll('[data-ed]').forEach(b=>b.onclick=()=>{UI.editEmp=b.dataset.ed;renderEmps();$('#eForm').scrollIntoView({block:'start'})});
+  document.querySelectorAll('[data-ed]').forEach(b=>b.onclick=()=>{UI.empVolver=scrollY;UI.editEmp=b.dataset.ed;renderEmps();$('#eForm').scrollIntoView({block:'start'})});
   document.querySelectorAll('[data-ppab]').forEach(b=>b.onclick=()=>{UI.pp=b.dataset.ppab;renderEmps();const d=$('#ppDet');if(d)d.scrollIntoView({block:'start'})});
   bindPrueba();
   const reNum=L=>{L.forEach((x,i)=>{if(+x.num!==i+1){x.num=i+1;persist('emp',x.id)}});renderEmps()};
@@ -3913,7 +3942,7 @@ function panelPrueba(){
   <p class="status" style="margin:4px 0 0">Art. 76 y 80 CST: durante el periodo de prueba el contrato puede terminarse en cualquier momento y sin indemnización, pero la decisión debe basarse en que el trabajador no demostró las aptitudes para el cargo. Después del retiro haga la liquidación en 9. Retiros y liquidaciones.</p></div>`;
 }
 function bindPrueba(){
-  const e=S.emps[UI.pp];if(!e||!$('#ppDet'))return;const re=()=>{renderEmps();const d=$('#ppDet');if(d)d.scrollIntoView({block:'start'})};
+  const e=S.emps[UI.pp];if(!e||!$('#ppDet'))return;const re=()=>{renderEmps()};
   const P=()=>e.prueba||(e.prueba={}),EV=()=>P().ev||(P().ev={});
   $('#ppX').onclick=()=>{UI.pp=null;renderEmps()};
   document.querySelectorAll('[data-pp]').forEach(i=>i.onchange=()=>{const k=i.dataset.pp;P()[k]=k==='meses'?(+i.value||2):i.value;if(k==='meses')delete P().venc;persist('emp',e.id);if(k!=='motivo')re()});
@@ -6225,6 +6254,7 @@ function renderEval(){const per=EVV.per||evPerAct(),L=evD(),emps=empAll().filter
   const sin=emps.filter(e=>!enP.some(x=>x.empId===e.id));
   let h=`<div class="bar"><label class="f">Periodo<select id="evPer">${pers.map(p=>`<option value="${p}"${p===per?' selected':''}>${p.replace('-1',' · primer semestre').replace('-2',' · segundo semestre')}</option>`).join('')}</select></label><span class="grow"></span>${PERM.write?`<button class="free primary" id="evNew">Nueva evaluación</button>`:''}</div>
   ${PERM.write&&sin.length?`<div class="bar" style="margin-top:-4px"><span class="status">¿Ya la tiene diligenciada en papel o en PDF?</span><select id="evAdjE" aria-label="Trabajador de la evaluación a adjuntar"><option value="">Elija el trabajador…</option>${sin.map(e=>`<option value="${e.id}">${esc(e.nombre)}</option>`).join('')}</select><label class="free btn" style="cursor:pointer;display:inline-flex;align-items:center;padding:6px 10px;border:1px solid var(--line,#ccd);border-radius:8px">Adjuntar evaluación firmada<input type="file" id="evAdjF" accept=".pdf,.doc,.docx,image/*" hidden></label></div>`:''}
+  ${evPPHTML()}
   <div class="grid" style="display:grid;grid-template-columns:repeat(auto-fill,minmax(180px,1fr));gap:8px;margin-bottom:10px">
    <div class="panel" style="padding:10px"><div class="status">Evaluados</div><b style="font-size:1.4em">${enP.length} / ${emps.length}</b></div>
    <div class="panel" style="padding:10px"><div class="status">Resultado promedio</div><b style="font-size:1.4em">${prom==null?'—':String(prom).replace('.',',')+' %'}</b><div class="status">${evNivel(prom)}</div></div>
@@ -6250,6 +6280,7 @@ function bindEval(){const per=$('#evPer');if(per)per.onchange=()=>{EVV.per=per.v
   const ev=EVV.nuevo;if(ev){document.querySelectorAll('[data-evx]').forEach(i=>i.onchange=()=>{ev[i.dataset.evx]=i.value;if(i.dataset.evx==='empId')renderTH()});document.querySelectorAll('[data-evc]').forEach(i=>i.onchange=()=>{ev.comps[+i.dataset.i][i.dataset.evc]=i.value===''?'':+i.value;renderTH()});
     $('#evCan').onclick=()=>{EVV.nuevo=null;renderTH()};
     $('#evSave').onclick=()=>{if(!ev.empId)return toast('Elija el trabajador');if(evRes(ev)==null)return toast('Califique al menos una competencia');const L=evD(),i=L.findIndex(x=>x.id===ev.id);if(i>=0)L[i]=ev;else L.push(ev);bitacora(`Guardó la evaluación de desempeño de ${S.emps[ev.empId].nombre} (${ev.per})`);EVV.per=ev.per;EVV.nuevo=null;persist('th');renderTH();toast('Evaluación guardada')}}
+  evPPBind();
   const evAdj=async(x,file)=>{const e=S.emps[x.empId];if(!e||!file)return false;try{await guardarDocEmp(e,`Evaluación de desempeño ${x.per}`,file)}catch(er){toast(typeof er==='string'?er:'No se pudo guardar el archivo');return false}const d=(e.docsIng||[])[(e.docsIng||[]).length-1];x.docs=[...(x.docs||[]),d.id];return true};
   document.querySelectorAll('[data-evup]').forEach(inp=>inp.onchange=async()=>{const x=evD().find(y=>y.id===inp.dataset.evup);if(x&&await evAdj(x,inp.files[0])){bitacora(`Adjuntó la evaluación de desempeño de ${(S.emps[x.empId]||{}).nombre} (${x.per})`);persist('th');renderTH();toast('Evaluación adjuntada; también queda en el expediente del trabajador')}});
   {const f=$('#evAdjF');if(f)f.onchange=async()=>{const eid=($('#evAdjE')||{}).value;if(!eid){f.value='';return toast('Elija primero el trabajador')}const per=EVV.per||evPerAct(),x={id:uid(),empId:eid,per,fecha:todayCO(),evaluador:'',comps:[],docs:[],soloArchivo:true};if(await evAdj(x,f.files[0])){evD().push(x);bitacora(`Adjuntó la evaluación de desempeño de ${S.emps[eid].nombre} (${per})`);persist('th');renderTH();toast('Evaluación adjuntada. Si quiere, use «Editar» para digitar las calificaciones.')}}}
