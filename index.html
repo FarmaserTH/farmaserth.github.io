@@ -3393,48 +3393,68 @@ const HVC_PS=[['DATOS PERSONALES',[['nombre','Nombres y apellidos','ro'],['tipoD
  ['SEGURIDAD SOCIAL',[['eps','EPS'],['afp','Fondo de pensiones'],['arl','ARL']]],
  ['CUENTA PARA EL PAGO DE HONORARIOS',[['banco','Banco o billetera digital'],['cuenta','Número de cuenta']]]];
 function hvcVal(kind,x,k){if(!x)return '';if(kind==='emp'&&k.startsWith('c.'))return (cuenta(x.id)||{})[k.slice(2)]||'';const v=x[k];if(v==null)return '';if(/^\d{4}-\d{2}-\d{2}$/.test(String(v)))return fCorta(v);return String(v)}
-async function hvcHoja(wb,kind,x){const c=S.config,F=kind==='emp'?HVC_EMP:HVC_PS,NAVY='FF'+DC(),bd={style:'thin',color:{argb:'FF9AA3B2'}},BOX={top:bd,left:bd,bottom:bd,right:bd};
-  let nom=x?String(x.nombre||'').slice(0,28).replace(/[\\\/\?\*\[\]:]/g,''):'En blanco';let n=nom,i=2;while(wb.getWorksheet(n))n=nom.slice(0,25)+' '+(i++);
-  const ws=wb.addWorksheet(n,{pageSetup:{paperSize:1,orientation:'portrait',fitToPage:true,fitToWidth:1,fitToHeight:0,margins:{left:.5,right:.5,top:.5,bottom:.5,header:.2,footer:.2}}});
-  ws.getColumn(1).width=4;ws.getColumn(1).hidden=true;ws.getColumn(2).width=40;ws.getColumn(3).width=52;
-  ws.getCell('A1').value='HVC|'+kind;
-  ws.mergeCells('B1:C1');ws.getCell('B1').value=(c.empresa||'').toUpperCase();ws.getCell('B1').font={bold:true,size:13,color:{argb:NAVY}};ws.getCell('B1').alignment={horizontal:'center'};
-  ws.mergeCells('B2:C2');ws.getCell('B2').value='HOJA DE VIDA CORPORATIVA · '+(kind==='emp'?'EMPLEADO':'PRESTADOR DE SERVICIOS');ws.getCell('B2').font={bold:true,size:12};ws.getCell('B2').alignment={horizontal:'center'};
-  ws.mergeCells('B3:C3');ws.getCell('B3').value='Diligencie o corrija sus datos en la columna de la derecha y devuelva este archivo a Talento Humano. Al cargarlo en la plataforma, su información queda actualizada.';ws.getCell('B3').font={size:9,italic:true,color:{argb:'FF5B6170'}};ws.getCell('B3').alignment={wrapText:true};ws.getRow(3).height=28;
-  let r=5;for(const [sec,L] of F){if(kind==='emp'&&sec.startsWith('CUENTA')&&!PERM.cuentas)continue;
-    ws.mergeCells(r,2,r,3);const h=ws.getCell(r,2);h.value=sec;h.font={bold:true,color:{argb:'FFFFFFFF'}};h.fill={type:'pattern',pattern:'solid',fgColor:{argb:NAVY}};r++;
-    for(const [k,l,t] of L){ws.getCell(r,1).value=k;const a=ws.getCell(r,2),b=ws.getCell(r,3);a.value=l;a.font={size:10,bold:true};a.fill={type:'pattern',pattern:'solid',fgColor:{argb:'FFE8ECF4'}};a.border=BOX;a.alignment={vertical:'middle',wrapText:true};
-      b.value=hvcVal(kind,x,k);b.numFmt='@';b.border=BOX;b.font={size:11};b.alignment={vertical:'middle'};ws.getRow(r).height=22;r++}
-    r++}
-  ws.mergeCells(r,2,r,3);ws.getCell(r,2).value='Autorizo a '+(c.empresa||'la empresa')+' a tratar mis datos personales para la gestión de la relación '+(kind==='emp'?'laboral':'contractual')+' y para contactar a la persona indicada en caso de emergencia, conforme a la Ley 1581 de 2012. Declaro que la información es verdadera.';ws.getCell(r,2).alignment={wrapText:true};ws.getCell(r,2).font={size:9};ws.getRow(r).height=40;r+=3;
-  ws.getCell(r,2).value='Firma: ______________________________';ws.getCell(r,3).value='Fecha: ____ / ____ / ________';return ws}
-async function hvcDescargar(kind,sel){if(typeof ExcelJS==='undefined')return toast('No se pudo cargar el generador de Excel. Revise la conexión.');
-  const lista=kind==='emp'?ordenSedes(empAll().filter(e=>e.activo!==false&&(!e.retiro||e.retiro>=todayCO()))):psAll().filter(p=>!p.retirado);
-  const wb=new ExcelJS.Workbook();let nombre;
-  if(sel==='todos'){for(const x of lista)await hvcHoja(wb,kind,x);nombre=`Hojas de vida corporativas ${kind==='emp'?'empleados':'prestadores'}.xlsx`}
-  else{const x=sel?lista.find(y=>y.id===sel):null;await hvcHoja(wb,kind,x);nombre=`Hoja de vida corporativa ${x?x.nombre:'en blanco'}.xlsx`}
-  const buf=await wb.xlsx.writeBuffer();await guardarArchivo(nombre,new Blob([buf],{type:'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet'}))}
+async function hvcPDF(kind,x,PL){PL=PL||await cargarPdfLib();const {PDFDocument,StandardFonts,rgb}=PL,c=S.config,doc=await PDFDocument.create(),W=612,H=792,NEG=rgb(.07,.07,.07),GR=rgb(.35,.37,.42),LN=rgb(.62,.66,.72),FONDO=rgb(.91,.93,.96);
+  const FN=await doc.embedFont(StandardFonts.Helvetica),FB=await doc.embedFont(StandardFonts.HelveticaBold),form=doc.getForm(),cm=v=>v*72/2.54,dz=disenoPdf('cert');
+  const F=kind==='emp'?HVC_EMP:HVC_PS,tit='Hoja de vida corporativa '+(x?x.nombre:'');doc.setTitle(tit);doc.setAuthor(c.empresa||'');doc.setSubject('HVC|'+kind);doc.setKeywords(['HVC',kind]);
+  const img=async d=>{const m=String(d||'').match(/^data:image\/(png|jpe?g);base64,(.*)$/);if(!m)return null;try{return m[1]==='png'?await doc.embedPng(fromB64(m[2])):await doc.embedJpg(fromB64(m[2]))}catch(e){return null}};
+  const fondo=dz&&dz.tipo==='img'?await img(dz.data):null,logo=fondo?null:await img(logoDoc());
+  let top=cm(2.5),bot=cm(2.5),izq=cm(2.5),der=cm(2.5);if(fondo){top=cm(+dz.mt||5);bot=cm(+dz.mb||4.5);izq=der=cm(+dz.mi||3)}else top=cm(4);
+  const ok=t=>{let o='';for(const ch of String(t??'')){try{FN.encodeText(ch);o+=ch}catch(e){o+=' '}}return o},TW=W-izq-der;
+  let pg,y,nP=0;const nueva=()=>{pg=doc.addPage([W,H]);nP++;if(fondo)pg.drawImage(fondo,{x:0,y:0,width:W,height:H});else{const y0=H-cm(1.5);if(logo){const h=40,w=Math.min(170,logo.width*h/logo.height);pg.drawImage(logo,{x:izq,y:y0-h,width:w,height:h})}const t1=ok((c.empresa||'').toUpperCase()),t2='NIT '+(c.nit||'');pg.drawText(t1,{x:W-der-FB.widthOfTextAtSize(t1,10),y:y0-16,size:10,font:FB,color:NEG});pg.drawText(t2,{x:W-der-FN.widthOfTextAtSize(t2,9),y:y0-30,size:9,font:FN,color:NEG})}y=H-top};
+  const wrap=(t,f,s,w)=>{const ws=ok(t).split(/\s+/),L=[];let l='';ws.forEach(q=>{const n=l?l+' '+q:q;if(f.widthOfTextAtSize(n,s)>w&&l){L.push(l);l=q}else l=n});if(l)L.push(l);return L};
+  nueva();
+  const t1='HOJA DE VIDA CORPORATIVA',t2=kind==='emp'?'EMPLEADO':'PRESTADOR DE SERVICIOS';pg.drawText(t1,{x:izq+(TW-FB.widthOfTextAtSize(t1,13))/2,y:y-12,size:13,font:FB,color:NEG});pg.drawText(t2,{x:izq+(TW-FB.widthOfTextAtSize(t2,10))/2,y:y-26,size:10,font:FB,color:GR});y-=34;
+  wrap('Diligencie o corrija sus datos en los campos de la derecha (directamente en el PDF), guarde el archivo y devuélvalo a Talento Humano. Al cargarlo en la plataforma, su información queda actualizada.',FN,8.5,TW).forEach(l=>{pg.drawText(l,{x:izq,y:y-9,size:8.5,font:FN,color:GR});y-=11});y-=6;
+  const tf=form.createTextField('hvc_tipo');tf.setText(kind);tf.addToPage(pg,{x:0,y:0,width:1,height:1,hidden:true});tf.enableReadOnly();
+  const RH=15.5,LW=TW*.42;
+  for(const [sec,L] of F){if(kind==='emp'&&sec.startsWith('CUENTA')&&!PERM.cuentas)continue;
+    if(y-16-RH*Math.min(L.length,2)<bot)nueva();
+    pg.drawRectangle({x:izq,y:y-13,width:TW,height:13,color:rgb(.12,.2,.38)});pg.drawText(ok(sec),{x:izq+5,y:y-9.5,size:8.5,font:FB,color:rgb(1,1,1)});y-=13;
+    for(const [k,l,t] of L){if(y-RH<bot){nueva()}
+      pg.drawRectangle({x:izq,y:y-RH,width:LW,height:RH,color:FONDO,borderColor:LN,borderWidth:.6});pg.drawRectangle({x:izq+LW,y:y-RH,width:TW-LW,height:RH,borderColor:LN,borderWidth:.6});
+      const lb=wrap(l,FB,8,LW-8);lb.slice(0,2).forEach((q,i)=>pg.drawText(q,{x:izq+4,y:y-(lb.length>1?6.8:10.5)-i*7.2,size:lb.length>1?6.6:7.8,font:FB,color:NEG}));
+      const f=form.createTextField('hvc_'+k.replace('.','_'));f.setText(ok(hvcVal(kind,x,k)));f.addToPage(pg,{x:izq+LW+2,y:y-RH+2,width:TW-LW-4,height:RH-4,font:FN,borderWidth:0,backgroundColor:rgb(1,1,1)});f.setFontSize(8.5);if(t==='ro'&&x)f.enableReadOnly();
+      y-=RH}
+    y-=5}
+  const aut=wrap('Autorizo a '+(c.empresa||'la empresa')+' a tratar mis datos personales para la gestión de la relación '+(kind==='emp'?'laboral':'contractual')+' y para contactar a la persona indicada en caso de emergencia, conforme a la Ley 1581 de 2012. Declaro que la información es verdadera.',FN,8.5,TW);
+  if(y-aut.length*10-46<bot)nueva();aut.forEach(l=>{pg.drawText(l,{x:izq,y:y-8,size:8,font:FN,color:NEG});y-=10});y-=32;
+  pg.drawLine({start:{x:izq,y},end:{x:izq+200,y},thickness:.7,color:NEG});pg.drawText('Firma',{x:izq,y:y-11,size:8.5,font:FB,color:NEG});
+  const fx=izq+TW-170;pg.drawText('Fecha:',{x:fx,y:y+3,size:8.5,font:FB,color:NEG});const ff=form.createTextField('hvc_fecha');ff.addToPage(pg,{x:fx+32,y:y-2,width:138,height:15,font:FN,borderWidth:0,backgroundColor:rgb(1,1,1)});ff.setFontSize(9);pg.drawLine({start:{x:fx+32,y:y-2},end:{x:fx+170,y:y-2},thickness:.7,color:NEG});
+  try{form.updateFieldAppearances(FN)}catch(e){}
+  return doc.save()}
+async function hvcDescargar(kind,sel){const PL=await cargarPdfLib();const lista=kind==='emp'?ordenSedes(empAll().filter(e=>e.activo!==false&&(!e.retiro||e.retiro>=todayCO()))):psAll().filter(p=>!p.retirado);
+  const nom=x=>`Hoja de vida corporativa ${x?x.nombre:'en blanco'}.pdf`;
+  if(sel==='todos'){if(typeof JSZip==='undefined'){for(const x of lista)await guardarArchivo(nom(x),new Blob([await hvcPDF(kind,x,PL)],{type:'application/pdf'}));return}
+    const z=new JSZip();for(const x of lista)z.file(nom(x),await hvcPDF(kind,x,PL));await guardarArchivo(`Hojas de vida corporativas ${kind==='emp'?'empleados':'prestadores'}.zip`,await z.generateAsync({type:'blob'}));return}
+  const x=sel?lista.find(y=>y.id===sel):null;await guardarArchivo(nom(x),new Blob([await hvcPDF(kind,x,PL)],{type:'application/pdf'}))}
 function hvcFecha(v){if(v instanceof Date&&!isNaN(v))return ymd(new Date(Date.UTC(v.getFullYear(),v.getMonth(),v.getDate())));if(typeof v==='number'&&v>20000)return ymd(new Date(Date.UTC(1899,11,30)+v*864e5));const s=String(v||'').trim();let m=/^(\d{4})-(\d{2})-(\d{2})/.exec(s);if(m)return m[0];m=/^(\d{1,2})\s*[\/.-]\s*(\d{1,2})\s*[\/.-]\s*(\d{4})$/.exec(s);if(m)return `${m[3]}-${m[2].padStart(2,'0')}-${m[1].padStart(2,'0')}`;return null}
-async function hvcCargar(files){if(typeof XLSX==='undefined')throw 'No se pudo cargar el lector de Excel. Revise la conexión.';const out=[];
-  for(const file of files){const wb=XLSX.read(await file.arrayBuffer(),{cellDates:true});let hojas=0;
+async function hvcAplicar(kind,V,file,out,etq){const F=(kind==='emp'?HVC_EMP:HVC_PS).flatMap(([sec,L])=>L.map(([k,l,t])=>[k,/^EN CASO/.test(sec)?'contacto de emergencia ('+l.toLowerCase()+')':l.replace(/ \(.*\)$/,''),t]));
+  const docN=String(V.doc??'').replace(/\D/g,''),nom=String(V.nombre||'').trim();let x=null;
+  if(kind==='emp'){x=empAll().find(e=>docN&&String(e.doc||'').replace(/\D/g,'')===docN)||(nom?empAll().find(e=>nrm(e.nombre)===nrm(nom)):null);if(!x){out.push(`<b>${esc(nom||etq)}</b>: no está en Empleados${docN?' (cédula '+esc(docN)+')':''}. Créelo primero y vuelva a cargar la hoja.`);return}}
+  else{if(typeof psAll!=='function')return;x=psAll().find(p=>docN&&String(p.doc||'').replace(/\D/g,'')===docN)||(nom?psAll().find(p=>nrm(p.nombre)===nrm(nom)):null);if(!x){if(!nom){out.push(`«${esc(etq)}»: sin nombre ni documento.`);return}x=psNuevo({nombre:nom.toUpperCase(),inicio:todayCO()});out.push(`<b>${esc(x.nombre)}</b>: prestador nuevo creado.`)}}
+  const cam=[];for(const [k,l,t] of F){if(t==='ro')continue;let v=V[k];if(v===undefined||v===null||String(v).trim()==='')continue;
+    if(t==='f'){v=hvcFecha(v);if(!v)continue}else if(t==='t'||t==='id'){v=String(v).replace(/\.0$/,'').trim();if(t==='id')v=v.replace(/[^\dA-Za-z]/g,'')}else if(t==='m'){v=String(v).trim().toLowerCase()}else v=String(v).trim();
+    if(kind==='emp'&&k.startsWith('c.')){if(!PERM.cuentas)continue;const cu=S.cuentas[x.id]=S.cuentas[x.id]||{},kk=k.slice(2);if(String(cu[kk]||'')!==v){cu[kk]=v;cam.push(l)}continue}
+    if(String(x[k]??'')!==v){x[k]=v;cam.push(l)}}
+  try{if(kind==='emp')await guardarDocEmp(x,'Hoja de vida corporativa',file);else await psGuardarDoc(x,'Hoja de vida corporativa',file)}catch(er){}
+  if(kind==='emp')persist('emp',x.id);else persist('ps');
+  out.push(`<b>${esc(x.nombre)}</b>: ${cam.length?'actualizado '+esc(cam.join(', ')):'sin cambios'}.`);try{bitacora(`Cargó la hoja de vida corporativa de ${x.nombre}${cam.length?' ('+cam.join(', ')+')':''}`)}catch(e){}}
+async function hvcCargar(files){const out=[];let PL=null;
+  for(const file of files){const buf=await file.arrayBuffer();
+    if(/\.pdf$/i.test(file.name)||file.type==='application/pdf'){PL=PL||await cargarPdfLib();let doc;try{doc=await PL.PDFDocument.load(buf,{ignoreEncryption:true})}catch(e){out.push(`«${esc(file.name)}» no se pudo abrir.`);continue}
+      const V={};let kind='';try{doc.getForm().getFields().forEach(f=>{const n=f.getName();if(!n.startsWith('hvc_'))return;let v='';try{v=f.getText()||''}catch(e){}if(n==='hvc_tipo')kind=v;else V[n.slice(4).replace(/^c_/,'c.')]=v})}catch(e){}
+      if(!kind){const sj=String(doc.getSubject()||'');if(sj.startsWith('HVC|'))kind=sj.slice(4)}
+      if(!kind||!Object.keys(V).length){out.push(`«${esc(file.name)}» no trae los campos de la hoja de vida (¿se imprimió y escaneó?). Si es así, súbalo como documento en el expediente y digite los datos.`);continue}
+      await hvcAplicar(kind,V,file,out,file.name);continue}
+    if(typeof XLSX==='undefined')throw 'No se pudo cargar el lector de Excel. Revise la conexión.';const wb=XLSX.read(buf,{cellDates:true});let hojas=0;
     for(const sn of wb.SheetNames){const rows=XLSX.utils.sheet_to_json(wb.Sheets[sn],{header:1,defval:'',raw:true});const mk=String((rows[0]||[])[0]||'');if(!mk.startsWith('HVC|'))continue;hojas++;
-      const kind=mk.slice(4),F=(kind==='emp'?HVC_EMP:HVC_PS).flatMap(([sec,L])=>L.map(([k,l,t])=>[k,/^EN CASO/.test(sec)?'contacto de emergencia ('+l.toLowerCase()+')':l.replace(/ \(.*\)$/,''),t])),V={};rows.forEach(r=>{const k=String(r[0]||'').trim();if(k&&F.some(f=>f[0]===k))V[k]=r[2]});
-      const docN=String(V.doc??'').replace(/\D/g,''),nom=String(V.nombre||'').trim();
-      let x=null;if(kind==='emp'){x=empAll().find(e=>docN&&String(e.doc||'').replace(/\D/g,'')===docN)||(nom?empAll().find(e=>nrm(e.nombre)===nrm(nom)):null);if(!x){out.push(`<b>${esc(nom||sn)}</b>: no está en Empleados${docN?' (cédula '+esc(docN)+')':''}. Créelo primero y vuelva a cargar la hoja.`);continue}}
-      else{if(!(typeof psAll==='function'))continue;x=psAll().find(p=>docN&&String(p.doc||'').replace(/\D/g,'')===docN)||(nom?psAll().find(p=>nrm(p.nombre)===nrm(nom)):null);if(!x){if(!nom){out.push(`Hoja «${esc(sn)}»: sin nombre ni documento.`);continue}x=psNuevo({nombre:nom.toUpperCase(),inicio:todayCO()});out.push(`<b>${esc(x.nombre)}</b>: prestador nuevo creado.`)}}
-      const cam=[];for(const [k,l,t] of F){if(t==='ro')continue;let v=V[k];if(v===undefined||v===null||String(v).trim()==='')continue;
-        if(t==='f'){v=hvcFecha(v);if(!v)continue}else if(t==='t'||t==='id'){v=String(v).replace(/\.0$/,'').trim();if(t==='id')v=v.replace(/[^\dA-Za-z]/g,'')}else if(t==='m'){v=String(v).trim().toLowerCase()}else v=String(v).trim();
-        if(kind==='emp'&&k.startsWith('c.')){if(!PERM.cuentas)continue;const cu=S.cuentas[x.id]=S.cuentas[x.id]||{},kk=k.slice(2);if(String(cu[kk]||'')!==v){cu[kk]=v;cam.push(l)}continue}
-        if(String(x[k]??'')!==v){x[k]=v;cam.push(l)}}
-      try{if(kind==='emp')await guardarDocEmp(x,'Hoja de vida corporativa',file);else await psGuardarDoc(x,'Hoja de vida corporativa',file)}catch(er){}
-      if(kind==='emp')persist('emp',x.id);else persist('ps');
-      out.push(`<b>${esc(x.nombre)}</b>: ${cam.length?'actualizado '+esc(cam.join(', ')):'sin cambios'}.`);try{bitacora(`Cargó la hoja de vida corporativa de ${x.nombre}${cam.length?' ('+cam.join(', ')+')':''}`)}catch(e){}}
+      const kind=mk.slice(4),V={};rows.forEach(r=>{const k=String(r[0]||'').trim();if(k)V[k]=r[2]});await hvcAplicar(kind,V,file,out,sn)}
     if(!hojas)out.push(`«${esc(file.name)}» no es una hoja de vida corporativa descargada de la plataforma.`)}
   return out.join('<br>')||'No se encontró información para cargar.'}
 function hvcPanel(kind){const lista=kind==='emp'?ordenSedes(empAll().filter(e=>e.activo!==false&&(!e.retiro||e.retiro>=todayCO()))):psAll().filter(p=>!p.retirado),msg=kind==='emp'?UI.hvMsg:PSV.hvMsg;
   return `<details class="panel" style="margin:10px 0"${msg?' open':''}><summary style="cursor:pointer"><b>Hoja de vida corporativa</b> <span class="status">dirección, teléfono, correo, contacto de emergencia y más</span></summary>
-  <p class="note">Descargue el formato en Excel (ya trae los datos que hay en la plataforma), envíelo a la persona para que lo diligencie y cárguelo de nuevo: la información se actualiza sola y el archivo queda en su expediente. Puede cargar varios archivos a la vez.</p>
-  <div class="bar"><select id="hv_${kind}_sel" aria-label="Persona"><option value="">En blanco (persona nueva)</option><option value="todos">Todos (una hoja por persona)</option>${lista.map(x=>`<option value="${x.id}">${esc(x.nombre)}</option>`).join('')}</select><button class="free" id="hv_${kind}_dl">Descargar formato</button>${PERM.write?`<label class="free" style="cursor:pointer"><input type="file" id="hv_${kind}_up" accept=".xlsx,.xls" multiple hidden><span class="btn" style="display:inline-block;border:1px solid var(--line);border-radius:7px;padding:7px 12px;background:var(--surface)">Cargar hojas de vida diligenciadas</span></label>`:''}</div>
+  <p class="note">Descargue el formato en PDF con la hoja membreteada (ya trae los datos que hay en la plataforma). La persona lo diligencia en el mismo PDF, lo guarda y lo devuelve; al cargarlo, la información se actualiza sola y el archivo queda en su expediente. Puede cargar varios archivos a la vez.</p>
+  <div class="bar"><select id="hv_${kind}_sel" aria-label="Persona"><option value="">En blanco (persona nueva)</option><option value="todos">Todos (un PDF por persona, en .zip)</option>${lista.map(x=>`<option value="${x.id}">${esc(x.nombre)}</option>`).join('')}</select><button class="free" id="hv_${kind}_dl">Descargar formato (PDF)</button>${PERM.write?`<label class="free" style="cursor:pointer"><input type="file" id="hv_${kind}_up" accept=".pdf,.xlsx,.xls" multiple hidden><span class="btn" style="display:inline-block;border:1px solid var(--line);border-radius:7px;padding:7px 12px;background:var(--surface)">Cargar hojas de vida diligenciadas</span></label>`:''}</div>
   ${msg?`<div class="alert info" style="margin-top:8px">${msg}</div>`:''}</details>`}
 function hvcBind(kind,rerender){const dl=$(`#hv_${kind}_dl`);if(dl)dl.onclick=()=>hvcDescargar(kind,$(`#hv_${kind}_sel`).value).catch(e=>{console.error(e);toast('No se pudo generar: '+(e.message||e))});
   const up=$(`#hv_${kind}_up`);if(up)up.onchange=async()=>{const fs=[...up.files];if(!fs.length)return;try{const m=await hvcCargar(fs);if(kind==='emp')UI.hvMsg=m;else PSV.hvMsg=m}catch(e){toast(typeof e==='string'?e:'No se pudo leer el archivo: '+(e.message||e))}rerender()}}
