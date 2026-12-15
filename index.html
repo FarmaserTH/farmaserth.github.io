@@ -38,7 +38,7 @@ body{background:var(--paper);color:var(--ink);font-family:var(--f-body);font-siz
 header.top{display:flex;flex-wrap:wrap;align-items:flex-end;justify-content:space-between;gap:12px 24px;padding-block:22px 14px;border-bottom:2px solid var(--ink)}
 h1{font-family:var(--f-display);font-weight:800;font-size:1.8rem;letter-spacing:-.01em;margin:0;line-height:1.05}
 td,.kpi,.n{font-variant-numeric:tabular-nums}
-h1 small{display:block;font-family:var(--f-body);font-weight:500;font-size:.78rem;color:var(--muted);letter-spacing:.04em;text-transform:none;margin-bottom:5px}
+h1 .gthTag{font-weight:500;color:var(--muted);font-size:.72em;white-space:nowrap}h1 small{display:block;font-family:var(--f-body);font-weight:500;font-size:.78rem;color:var(--muted);letter-spacing:.04em;text-transform:none;margin-bottom:5px}
 .hright{display:flex;flex-direction:column;gap:6px;align-items:flex-end}
 .legal{font-family:var(--f-mono);font-size:.72rem;color:var(--muted);display:flex;flex-wrap:wrap;gap:4px 14px;justify-content:flex-end}
 .legal b{color:var(--ink);font-weight:500}
@@ -777,16 +777,20 @@ function bindColores(){const sv=()=>{persist('config');aplicarTema();render()};
   const rs=$('#colReset');if(rs)rs.onclick=()=>{delete S.config.colorApp;delete S.config.colorNav;delete S.config.tema;sv()};
   const lg=$('#colLogo');if(lg)lg.onclick=async()=>{const src=S.config.logo||(document.querySelector('header .serLogo, .brand img')||{}).src;if(!src)return toast('Primero cargue el logo de la empresa');const L=await coloresLogo(src);if(!L.length)return toast('No se encontraron colores en el logo');
     S.config.colorApp=L[0];S.config.colorNav=lumin(L[0])>.35?mezcla(L[0],'#000000',.35):(L[1]&&lumin(L[1])<.35?L[1]:mezcla(L[0],'#000000',.18));sv();toast('Colores tomados del logo')}}
-function aplicarMarca(){aplicarTema();if(MODO!=='cliente')return;const c=S.config,lg=c.logo||LOGO_NEUTRO;
+function aplicarMarca(){aplicarTema();if(MODO==='general'){const c=S.config;document.querySelectorAll('#app .serLogo').forEach(i=>{i.src=c.logo||LOGO_NEUTRO;i.alt=c.empresa||'Logo';i.classList.add('cliLogo')});document.querySelectorAll('#app header .ser').forEach(d=>d.hidden=true);document.title=(c.empresa?c.empresa+' · ':'')+'Gestor Talento Humano';return}if(MODO!=='cliente')return;const c=S.config,lg=c.logo||LOGO_NEUTRO;
   document.querySelectorAll('.serLogo').forEach(i=>{i.src=lg;i.alt=c.empresa||'Logo';i.classList.add('cliLogo')});document.title='Gestor Talento Humano'+(c.empresa?' · '+c.empresa:'');
   try{localStorage.setItem(LKEY+'.marca',JSON.stringify({n:c.empresa||'',l:c.logo||'',k:c.colorDoc||''}))}catch(e){}}
 function renderLegal(){
   const c=S.config;aplicarMarca();
+  if(MODO==='general'){const h=$('#app header h1');if(h)h.innerHTML=`<small id="empresaLbl">${c.nit?'NIT '+esc(c.nit):''}</small>${esc(c.empresa||'Empresa')} <span class="gthTag">· Gestor Talento Humano</span>`}else
   $('#empresaLbl').textContent=`${c.empresa}${c.nit?' · NIT '+c.nit:''}`;
   $('#legal').innerHTML=`<span>SMMLV <b>${money(c.smmlv)}</b></span><span>Aux. <b>${money(c.aux)}</b></span><span>Hora = salario ÷ <b>${c.jornada*5}</b></span><span>Nocturno <b>${c.nocheIni}–${c.nocheFin}</b></span><span>Dom./fest. <b>${c.pagarDF?(c.dfHoraCompleta?'hora + ':'')+(c.dfAuto?Math.round(rateDF(todayCO())*100):c.pDF)+'%':'no se paga'}</b></span>`;
 }
 function renderWho(){$('#who').innerHTML=`<span class="status">${esc((ME&&ME.nombre)||CUR.email)} ${esAdmin()?'<span class="pill good">Administrador</span>':'<span class="pill">Usuario</span>'} · <button class="ghost free" style="padding:2px 6px" id="wBk">${esAdmin()?'Copia de seguridad':'Mi contraseña'}</button><button class="ghost free" style="padding:2px 6px" id="wOut">Cerrar sesión</button></span>`;
-  if(MODO==='general'){const x=document.createElement('button');x.className='ghost free';x.style.padding='2px 6px';x.textContent='Cambiar empresa';x.onclick=()=>{sync();saveLocal();renderPicker()};$('#who .status').prepend(x)}
+  if(MODO==='general'){const x=document.createElement('button');x.className='ghost free';x.style.padding='2px 6px';x.textContent='Ver todas las empresas';x.onclick=()=>{sync();saveLocal();renderPicker()};$('#who .status').prepend(x);
+    const L=Object.entries(DATA.empresas).filter(([id])=>esAdmin()||!(ME.empresas||[]).length||ME.empresas.includes(id)).sort((a,b)=>(a[1].config.empresa||'').localeCompare(b[1].config.empresa||''));
+    if(L.length>1){const sl=document.createElement('select');sl.id='wEmp';sl.title='Cambiar de empresa';sl.setAttribute('aria-label','Cambiar de empresa');sl.style.cssText='padding:2px 6px;max-width:220px;margin-right:6px';sl.innerHTML=L.map(([id,e])=>`<option value="${esc(id)}"${id===DATA.actual?' selected':''}>${esc(e.config.empresa||'Empresa')}</option>`).join('');
+      sl.onchange=()=>{const id=sl.value;if(id===DATA.actual)return;sync();saveLocal();renderPicker();const b=document.querySelector(`[data-eid="${CSS.escape(id)}"]`);if(b)b.click()};$('#who .status').prepend(sl)}}
   $('#wBk').onclick=()=>{UI.tab='params';saveUI();render()};$('#wOut').onclick=()=>{sesBorrar();clearTimeout(saveT);(KEY?cifrar(KEY,payload()).then(b=>{try{escribirCaja(b)}catch(e){}}):Promise.resolve()).then(()=>{KEY=null;DEKRAW=null;ME=null;cargarDatos({config:DEF_CONFIG});$('#app').hidden=true;$('#lock').hidden=false;$('#kM').value=CUR.email;$('#kP').focus()})};$('#roBanner').innerHTML='';return;
   const w=$('#who');
   if(MODE!=='db'){w.innerHTML='<span class="status">Sin sesión: los datos se guardan solo en este navegador</span>';return}
@@ -8021,7 +8025,7 @@ async function vincTodo(){if(MODO!=='general'||!KEY||typeof DATA==='undefined'||
 function vincProgramar(){if(MODO!=='general')return;clearTimeout(VINC.t);VINC.t=setTimeout(vincTodo,4000)}
 if(MODO==='general'){setInterval(()=>{if(!document.hidden)vincTodo()},30000);const vi0=setInterval(()=>{if(KEY&&typeof DATA!=='undefined'&&DATA){clearInterval(vi0);if(DATA.vinc&&Object.keys(DATA.vinc).length)vincTodo().then(()=>{try{if(curVinc()&&!$('#app').hidden)render()}catch(e){}})}},1500)}
 function renderPicker(){
-  $('#app').hidden=true;$('#lock').hidden=true;$('#picker').hidden=false;
+  document.title='Gestor Talento Humano · Empresas';$('#app').hidden=true;$('#lock').hidden=true;$('#picker').hidden=false;
   const L=Object.entries(DATA.empresas).filter(([id])=>esAdmin()||!(ME.empresas||[]).length||ME.empresas.includes(id)).sort((a,b)=>(a[1].config.empresa||'').localeCompare(b[1].config.empresa||''));
   let h=`<div class="bar" style="margin-bottom:22px"><img class="serLogo" alt="SER SAS" src="${LOGO_SER}" style="width:64px;height:64px"><div class="grow"><div class="ser">SER SAS · Servicios Empresariales de Recursos Humanos</div><h1 style="font-size:1.5rem">Empresas clientes</h1></div><button class="ghost" id="pkOut">Cerrar sesión</button></div><div class="cards">`;
   L.forEach(([id,e])=>{const n=Object.values(e.emps||{}).filter(x=>x.activo!==false).length;h+=`<div class="panel ecard"><button class="ghost" data-eid="${esc(id)}" style="text-align:left;padding:0;display:flex;gap:12px;align-items:center;border:0">${e.config.logo?`<img src="${e.config.logo}" alt="" style="height:40px;max-width:90px;object-fit:contain;background:#fff;border-radius:4px">`:''}<span><b>${esc(e.config.empresa)}</b><br><span class="status">NIT ${esc(e.config.nit||'—')} · ${n} empleado${n===1?'':'s'}</span>${(DATA.vinc||{})[id]?`<br><span class="pill good" title="Lo que cambie aquí también queda en la app propia de la empresa, y al revés">Vinculada con su app</span>${(VINC.st[id]||{}).err?` <span class="pill bad" title="${esc(VINC.st[id].err)}">Sin conexión</span>`:''}`:''}</span></button>
