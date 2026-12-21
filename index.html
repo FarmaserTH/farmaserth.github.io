@@ -793,7 +793,8 @@ function membKey(){const c=S.config,l=logoDoc()||'';return [c.empresa,c.nit,c.di
 function membHue(h,deg){h=String(h).replace('#','');let r=parseInt(h.slice(0,2),16)/255,g=parseInt(h.slice(2,4),16)/255,b=parseInt(h.slice(4,6),16)/255;const mx=Math.max(r,g,b),mn=Math.min(r,g,b);let H=0,S=0,L=(mx+mn)/2;
   if(mx!==mn){const d=mx-mn;S=L>.5?d/(2-mx-mn):d/(mx+mn);H=mx===r?(g-b)/d+(g<b?6:0):mx===g?(b-r)/d+2:(r-g)/d+4;H/=6}H=(H+deg/360)%1;S=Math.max(S,.55);L=Math.min(Math.max(L,.42),.55);
   const f=(p,q,t)=>{if(t<0)t+=1;if(t>1)t-=1;return t<1/6?p+(q-p)*6*t:t<1/2?q:t<2/3?p+(q-p)*(2/3-t)*6:p},q=L<.5?L*(1+S):L+S-L*S,p=2*L-q;return '#'+[f(p,q,H+1/3),f(p,q,H),f(p,q,H-1/3)].map(x=>Math.round(x*255).toString(16).padStart(2,'0')).join('')}
-async function membreteAuto(){if(MODO==='escalautos'&&MEMB_ESC)return null;const k=membKey();if(MEMB_AUTO.k===k&&MEMB_AUTO.d)return MEMB_AUTO.d;if(MEMB_AUTO.k===k&&MEMB_AUTO.p)return MEMB_AUTO.p;
+function esEscM(){try{return !!MEMB_ESC&&(MODO==='escalautos'||String(S.config&&S.config.nit||'').replace(/\D/g,'').slice(0,9)==='901594919')}catch(e){return false}}
+async function membreteAuto(){if(esEscM())return null;const k=membKey();if(MEMB_AUTO.k===k&&MEMB_AUTO.d)return MEMB_AUTO.d;if(MEMB_AUTO.k===k&&MEMB_AUTO.p)return MEMB_AUTO.p;
   const run=(async()=>{const c=S.config,W=1275,H=1650,cv=document.createElement('canvas');cv.width=W;cv.height=H;const x=cv.getContext('2d');x.fillStyle='#fff';x.fillRect(0,0,W,H);
     const K='#'+DC(),AC=c.colorAcento||membHue(K,140),tint=(a)=>{const h=K.replace('#','');return `rgba(${parseInt(h.slice(0,2),16)},${parseInt(h.slice(2,4),16)},${parseInt(h.slice(4,6),16)},${a})`};
     // franja izquierda con patrón
@@ -4846,8 +4847,8 @@ async function generarDocx(body,titulo,nombre,tipo,opt={}){
   let zip;let dz=tipo?disenoDe(tipo):null;if(dz&&MODO==='escalautos'&&!(await disTieneMembrete(dz)))dz=null;
   if(dz&&dz.tipo==='docx'){try{zip=await docxConPlantilla(dz,body,titulo)}catch(e){toast('No se pudo usar el Word del diseño; revise el archivo en Parámetros');return}}
   else if(dz&&dz.tipo==='img')zip=await docxConFondo(dz,body,opt.pg);
-  else if(!dz&&!opt.pg&&tipo!=='liq'&&!(MODO==='escalautos'&&MEMB_ESC)&&(dz=await membreteAuto().catch(()=>null)))zip=await docxConFondo(dz,body,opt.pg);
-  else if(MODO==='escalautos'&&!opt.pg){
+  else if(!dz&&!opt.pg&&tipo!=='liq'&&!(esEscM())&&(dz=await membreteAuto().catch(()=>null)))zip=await docxConFondo(dz,body,opt.pg);
+  else if((MODO==='escalautos'||esEscM())&&TPL_DOCX&&!opt.pg){
     zip=await JSZip.loadAsync(TPL_DOCX,{base64:true});
     zip.file('word/document.xml',(await zip.file('word/document.xml').async('string')).replace('{{BODY}}',body));
     zip.file('word/header1.xml',(await zip.file('word/header1.xml').async('string')).replace('{{HDR}}',xesc(titulo)));
@@ -4877,7 +4878,7 @@ let DCX=null;/* color de la empresa para la liquidación: Escalautos morado clar
 const colorLiq=()=>{const c=S.config;return c.colorLiq||(MODO==='escalautos'?'#9575CD':(c.colorApp||c.colorDoc||'#1D3F99'))};
 const DC=()=>((DCX||S.config.colorDoc||'#1D3F99').replace('#','').toUpperCase());
 const DS=()=>{const h=DC(),v=[0,2,4].map(i=>parseInt(h.slice(i,i+2),16)||0).map(x=>Math.round(x+(255-x)*.86));return v.map(x=>x.toString(16).padStart(2,'0')).join('').toUpperCase()};
-const disenoPdf=t=>{const d=disenoDe(t);if(d&&d.tipo==='img')return d;if(MODO==='escalautos'&&MEMB_ESC)return {tipo:'img',data:MEMB_ESC,mt:3.4,mb:3.6,mi:2.8,app:1};if(!d&&t!=='liq'&&MEMB_AUTO.k===membKey()&&MEMB_AUTO.d)return MEMB_AUTO.d;return d};
+const disenoPdf=t=>{const d=disenoDe(t);if(d&&d.tipo==='img')return d;if(esEscM())return {tipo:'img',data:MEMB_ESC,mt:3.4,mb:3.6,mi:2.8,app:1};if(!d&&t!=='liq'&&MEMB_AUTO.k===membKey()&&MEMB_AUTO.d)return MEMB_AUTO.d;return d};
 const disenoDe=t=>{const c=S.config,d=(c.disenos||{})[t];if(!d||!d.id)return null;const a=(c.disArch||{})[d.id];return a?{...a,...d}:null};
 const NS_W='xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main" xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships" xmlns:wp="http://schemas.openxmlformats.org/drawingml/2006/wordprocessingDrawing" xmlns:a="http://schemas.openxmlformats.org/drawingml/2006/main" xmlns:pic="http://schemas.openxmlformats.org/drawingml/2006/picture"';
 async function docxConPlantilla(dz,body,titulo){
@@ -5265,7 +5266,7 @@ async function pdfPazSalvo(e,PL){
   return new Blob([await doc.save()],{type:'application/pdf'});
 }
 /* ===================== formatos en hoja membreteada de cada empresa ===================== */
-async function pdfMembrete(doc){const cm=v=>v*72/2.54;let d=disenoDe('cert');if(!(d&&d.tipo==='img'))d=MODO==='escalautos'&&MEMB_ESC?{data:MEMB_ESC,mt:3.4,mb:3.6,mi:2.8}:await membreteAuto().catch(()=>null);if(!d||!d.data)return null;
+async function pdfMembrete(doc){const cm=v=>v*72/2.54;let d=disenoDe('cert');if(!(d&&d.tipo==='img'))d=esEscM()?{data:MEMB_ESC,mt:3.4,mb:3.6,mi:2.8}:await membreteAuto().catch(()=>null);if(!d||!d.data)return null;
   const m=String(d.data).match(/^data:image\/(png|jpe?g);base64,(.*)$/);if(!m)return null;let im;try{im=m[1]==='png'?await doc.embedPng(fromB64(m[2])):await doc.embedJpg(fromB64(m[2]))}catch(e){return null}
   return {im,top:792-cm(+d.mt||3.6),bot:cm(+d.mb||4.6),izq:cm(+d.mi||3),der:d.auto?cm(1.6):cm(+d.mi||3)}}
 const firmaNombre=()=>{const c=S.config;return {n:(c.firmante||c.repLegal||'').toUpperCase(),cg:c.cargoFirmante||(c.repLegal?'Representante legal':'Talento humano')}};
@@ -6430,7 +6431,7 @@ function firmasCarta(e,{trab=true,testigos=false}={}){const c=S.config,rep=(c.re
   return b}
 /* cartas a entidades: usan la hoja membreteada que la empresa subió (la de la certificación) y, si no hay, la de la app */
 async function disTieneMembrete(d){if(!d)return false;if(d.tipo==='img')return true;if(d.tipo!=='docx')return false;try{const z=await JSZip.loadAsync(d.data.split(',').pop(),{base64:true});return Object.keys(z.files).some(n=>/^word\/media\//.test(n))}catch(e){return false}}
-async function docCarta(body,titulo,nombre){let t=null;for(const k of ['cert','ctr','liq']){if(await disTieneMembrete(disenoDe(k))){t=k;break}}if(!t&&MODO!=='escalautos')t='ctr';FONT_ACT=fuenteDe('ctr');try{await generarDocx(body,titulo,nombre,t)}finally{FONT_ACT=null}}
+async function docCarta(body,titulo,nombre){let t=null;for(const k of ['cert','ctr','liq']){if(await disTieneMembrete(disenoDe(k))){t=k;break}}if(!t&&MODO!=='escalautos'&&!esEscM())t='ctr';FONT_ACT=fuenteDe('ctr');try{await generarDocx(body,titulo,nombre,t)}finally{FONT_ACT=null}}
 async function docTH(body,titulo,nombre){FONT_ACT=fuenteDe('ctr');try{await generarDocx(body,titulo,nombre,'ctr')}finally{FONT_ACT=null}}
 const slug=t=>nrm(t||'').replace(/[^a-z0-9]+/gi,'_').toUpperCase();
 /* nombres de archivo del portal: solo el nombre del empleado, con espacios y sin guiones */
@@ -7871,7 +7872,7 @@ function portalHor(id){ // semanas de horario del empleado para el portal: la an
   return out}
 function portalDesp(id){return Object.entries(S.cierres||{}).filter(([k,c])=>(c.filas||[]).some(f=>f.e&&f.e.id===id)).sort((a,b)=>a[0]<b[0]?1:-1).slice(0,30).map(([k,c])=>({k,row:c.filas.find(f=>f.e.id===id)}))}
 function portalCfg(){const c=S.config,o={};Object.keys(c).forEach(k=>{if(!/^(banco|cta|sello$|pila|festivos|nube)/i.test(k))o[k]=c[k]});
-  const mb=(()=>{const d=disenoDe('cert');if(d&&d.tipo==='img')return d.data;if(MODO==='escalautos'&&MEMB_ESC)return MEMB_ESC;return MEMB_AUTO.k===membKey()&&MEMB_AUTO.d?MEMB_AUTO.d.data:''})();
+  const mb=(()=>{const d=disenoDe('cert');if(d&&d.tipo==='img')return d.data;if(esEscM())return MEMB_ESC;return MEMB_AUTO.k===membKey()&&MEMB_AUTO.d?MEMB_AUTO.d.data:''})();
   return {cfg:o,memb:mb,logo:logoDoc()||'',sello:c.sello||SELLO_DEF||'',firma:(c.empresa||'').toUpperCase(),docs:ptDocs().filter(d=>d.sub).map(d=>({id:d.id,t:d.t,tipo:d.tipo,fecha:d.fecha||''})),links:ptLinks().filter(l=>l.on!==false).map(l=>({t:l.t,url:l.url,hasta:l.hasta||'',d:l.d||''}))}}
 async function portalBorrarClave(ids){const P=ptD();P.borrar=P.borrar||[];for(const id of ids){const e=S.emps[id];if(!P.emp[id])continue;if(e&&e.doc){try{P.borrar.push(await pbN(e.doc))}catch(x){}}delete P.emp[id];try{bitacora('Eliminó la clave del portal de '+((e&&e.nombre)||id))}catch(x){}}saveLocal();await portalPublicar(true);toast(ids.length===1?'Clave eliminada: esa persona ya no puede entrar al portal':`${ids.length} claves eliminadas del portal`)}
 async function portalPublicar(silencio){try{await membreteAuto()}catch(e){}if(!NUBE.url){if(!silencio)toast('Primero conecte la nube en Parámetros');return}const P=ptD();const ids=Object.keys(P.emp).filter(id=>S.emps[id]&&S.emps[id].doc);if(!ids.length&&!(P.borrar||[]).length){if(!silencio)toast('Cree primero las claves de los empleados');return}
